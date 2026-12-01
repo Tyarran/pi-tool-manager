@@ -1,12 +1,10 @@
-let running = ref(Names.Map.empty);
+let start = (id, intent) => State.updateIntents(Names.Map.add(id, intent));
 
-let start = (id, intent) => running := Names.Map.add(id, intent, running^);
+let finish = id => State.updateIntents(Names.Map.remove(id));
 
-let finish = id => running := Names.Map.remove(id, running^);
+let isRunning = id => Names.Map.mem(id, State.intents());
 
-let isRunning = id => Names.Map.mem(id, running^);
-
-let of_ = id => Names.Map.find_opt(id, running^);
+let of_ = id => Names.Map.find_opt(id, State.intents());
 
 let during = (id, ~intent, run) => {
   start(id, intent);

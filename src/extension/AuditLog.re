@@ -1,26 +1,18 @@
-type session = {
-  cwd: string,
-  id: string,
-};
-
-let session = ref(None);
-
-let pending = ref(Names.Map.empty);
-
-let failed = ref(false);
-
-let start = (context: Pi.context) => {
-  session :=
-    Some({
-      cwd: context.cwd,
-      id: Pi.sessionId(context.sessionManager),
-    });
-  pending := Names.Map.empty;
-  failed := false;
-};
+let start = (context: Pi.context) =>
+  State.updateAudit(_ =>
+    {
+      session:
+        Some({
+          cwd: context.cwd,
+          id: Pi.sessionId(context.sessionManager),
+        }),
+      pending: Names.Map.empty,
+      failed: false,
+    }
+  );
 
 let active = () =>
-  switch (State.get(), session^) {
+  switch (State.get(), State.audit().session) {
   | (Active(config, current), Some(session)) =>
     Option.map(audit => (audit, current, session), config.audit)
   | (Active(_) | NotConfigured | Invalid(_), _) => None
@@ -36,7 +28,12 @@ let expandHome = file =>
 
 let timestamp = () => Js.Date.toISOString(Js.Date.make());
 
-let write = (context: Pi.context, (audit: Audit.config, _, session), event) =>
+let write =
+    (
+      context: Pi.context,
+      (audit: Audit.config, _, session: State.auditSession),
+      event,
+    ) =>
   try(
     Node.appendFile(
       Node.resolvePath(session.cwd, expandHome(audit.file)),
@@ -44,8 +41,13 @@ let write = (context: Pi.context, (audit: Audit.config, _, session), event) =>
     )
   ) {
   | error =>
-    if (! failed^) {
-      failed := true;
+    if (!State.audit().failed) {
+      State.updateAudit(audit =>
+        {
+          ...audit,
+          failed: true,
+        }
+      );
       Pi.notify(
         context.ui,
         Catalog.auditFailed(
@@ -57,7 +59,7 @@ let write = (context: Pi.context, (audit: Audit.config, _, session), event) =>
     }
   };
 
-let callEvent = ((audit, _, session), call, outcome) =>
+let callEvent = ((audit, _, session: State.auditSession), call, outcome) =>
   Audit.callEvent(
     audit,
     ~timestamp=timestamp(),
@@ -84,17 +86,34 @@ let decided = (context, toolCall: Pi.toolCall, decision) =>
       write(context, target, callEvent(target, call, NotRun))
     | Allowed
     | Approved =>
-      pending :=
-        Names.Map.add(toolCall.toolCallId, (call, Js.Date.now()), pending^)
+      State.updateAudit(audit =>
+        {
+          ...audit,
+          pending:
+            Names.Map.add(
+              toolCall.toolCallId,
+              (call, Js.Date.now()),
+              audit.pending,
+            ),
+        }
+      )
     };
   | Some(_)
   | None => ()
   };
 
 let finished = (context, result: Pi.toolResult) =>
-  switch (Names.Map.find_opt(result.toolCallId, pending^), active()) {
+  switch (
+    Names.Map.find_opt(result.toolCallId, State.audit().pending),
+    active(),
+  ) {
   | (Some((call, startedAt)), Some(target)) =>
-    pending := Names.Map.remove(result.toolCallId, pending^);
+    State.updateAudit(audit =>
+      {
+        ...audit,
+        pending: Names.Map.remove(result.toolCallId, audit.pending),
+      }
+    );
     write(
       context,
       target,
@@ -119,7 +138,7 @@ let modifierText = (modifier: Selection.modifier) =>
 
 let selectionChanged = (context, tools) =>
   switch (active()) {
-  | Some((_, current: Session.t, session) as target) =>
+  | Some((_, current: Session.t, session: State.auditSession) as target) =>
     write(
       context,
       target,

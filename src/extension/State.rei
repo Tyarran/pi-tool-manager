@@ -3,9 +3,32 @@ type t =
   | Invalid(string)
   | Active(Config.t, Session.t);
 
+type auditSession = {
+  cwd: string,
+  id: string,
+};
+
+type audit = {
+  session: option(auditSession),
+  pending: Names.Map.t((Audit.call, float)),
+  failed: bool,
+};
+
 let get: unit => t;
 
 let set: t => unit;
+
+let intents: unit => Names.Map.t(string);
+
+let updateIntents: (Names.Map.t(string) => Names.Map.t(string)) => unit;
+
+let audit: unit => audit;
+
+let updateAudit: (audit => audit) => unit;
+
+let logDirectory: unit => option(string);
+
+let setLogDirectory: string => unit;
 
 let fromSettings: Js.Dict.t(Js.Json.t) => t;
 

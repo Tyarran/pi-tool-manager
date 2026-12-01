@@ -7,8 +7,6 @@ let prefix = "pi-tool-manager-";
 
 let retentionMs = 7. *. 24. *. 3600. *. 1000.;
 
-let current = ref(None);
-
 let startsWithPrefix = name =>
   String.length(name) >= String.length(prefix)
   && String.sub(name, 0, String.length(prefix)) == prefix;
@@ -42,13 +40,13 @@ let sweep = root =>
   };
 
 let directory = () =>
-  switch (current^) {
+  switch (State.logDirectory()) {
   | Some(directory) => directory
   | None =>
     let root = Node.tmpdir();
     sweep(root);
     let directory = Node.mkdtemp(Node.joinPath(root, prefix));
-    current := Some(directory);
+    State.setLogDirectory(directory);
     directory;
   };
 
