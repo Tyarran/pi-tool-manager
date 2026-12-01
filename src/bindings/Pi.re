@@ -24,6 +24,7 @@ type toolInfo = {
   description: string,
   parameters: Js.Json.t,
   namespace: option(namespace),
+  exposure: option(string),
 };
 
 type command = {
@@ -37,6 +38,14 @@ type block = {
   block: bool,
   reason: string,
 };
+
+let callable = (tool: toolInfo) =>
+  switch (tool.exposure) {
+  | Some("model-only")
+  | Some("hidden") => false
+  | Some(_)
+  | None => true
+  };
 
 [@mel.send] external notify: (ui, string, level) => unit = "notify";
 

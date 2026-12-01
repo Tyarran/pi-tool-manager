@@ -13,6 +13,8 @@ The agent only sees two tools:
 
 The selected tools stay active so that `tool_call` can reach them, but their declarations are hidden from the model. The description of `tool_call` lists them with their guidelines. When a call is rejected before running, for example because of invalid arguments, the result includes the expected parameter schema so the agent can correct itself.
 
+Selected tools that other tools cannot call, such as `model-only` tools that ask the user or orchestrate other tools, keep their declaration: the agent calls them directly, and neither `tool_call` nor `tool_find` lists them.
+
 ## A strict whitelist
 
 Any tool outside the selection is blocked, including calls made indirectly from `codemode` scripts or loaded by `tool_search`. Before every turn, the extension checks the active tools again: tools that registered late, such as the tools of an MCP server that connected after the session started, are enabled when they are selected and disabled otherwise.

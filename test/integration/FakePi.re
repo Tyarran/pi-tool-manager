@@ -36,6 +36,7 @@ type theme = {
 
 type loadout = {
   declared: array(PiTool.declared),
+  callable: array(PiTool.declared),
   getPromptGuidelines: string => array(string),
 };
 
@@ -51,6 +52,8 @@ external toTheme: theme => PiTui.theme = "%identity";
 
 external toLoadout: loadout => PiTool.loadout = "%identity";
 
+external exposureName: PiTool.exposure => string = "%identity";
+
 external renderedText: PiTui.component => renderedText = "%identity";
 
 external toolCallEvent: Pi.toolCall => Js.Json.t = "%identity";
@@ -61,11 +64,12 @@ external asHandler: handler => eventHandler = "%identity";
 
 let projectDirectory = "/tmp";
 
-let builtin = (name, description) =>
+let builtin = (~exposure=?, name, description) =>
   PiTool.define(
     ~name,
     ~label=name,
     ~description,
+    ~exposure?,
     ~parameters=
       Js.Json.parseExn(
         {|{"type": "object", "properties": {"path": {"type": "string"}}}|},
@@ -116,7 +120,10 @@ let infoOf = (tool: tool) => {
   description: tool.description,
   parameters: tool.parameters,
   namespace: None,
+  exposure: Option.map(exposureName, tool.exposure),
 };
+
+let isCallable = (tool: tool) => Pi.callable(infoOf(tool));
 
 let api = fake =>
   toPi({
@@ -197,6 +204,8 @@ and executeNested = (fake, name, args) =>
   | (Some(reason), _) => Js.Promise.resolve(rejected(reason))
   | (None, None) =>
     Js.Promise.resolve(rejected("Tool " ++ name ++ " not found"))
+  | (None, Some(tool)) when !isCallable(tool) =>
+    Js.Promise.resolve(rejected("Tool " ++ name ++ " is not callable"))
   | (None, Some(_)) when isInvalid(args) =>
     Js.Promise.resolve(rejected("Validation failed"))
   | (None, Some(tool)) =>
@@ -245,9 +254,15 @@ let theme =
     bold: text => "*" ++ text ++ "*",
   });
 
-let loadout = (~guidelines, declared) =>
+let loadout = (~guidelines, ~notCallable=[], declared) =>
   toLoadout({
     declared: Array.of_list(declared),
+    callable:
+      declared
+      |> List.filter((tool: PiTool.declared) =>
+           !List.mem(tool.name, notCallable)
+         )
+      |> Array.of_list,
     getPromptGuidelines: name =>
       Array.of_list(
         Option.value(List.assoc_opt(name, guidelines), ~default=[]),

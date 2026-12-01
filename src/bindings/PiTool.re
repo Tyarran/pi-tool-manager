@@ -149,6 +149,8 @@ let someTools = names => reachOf(names);
 
 [@mel.get] external declared: loadout => array(declared) = "declared";
 
+[@mel.get] external callable: loadout => array(declared) = "callable";
+
 [@mel.send]
 external promptGuidelines: (loadout, string) => array(string) =
   "getPromptGuidelines";

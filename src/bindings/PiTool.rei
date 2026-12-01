@@ -99,4 +99,6 @@ let someTools: array(string) => reach;
 
 let declared: loadout => array(declared);
 
+let callable: loadout => array(declared);
+
 let promptGuidelines: (loadout, string) => array(string);

@@ -35,7 +35,7 @@ let find = (pi, ~selection, params) => {
     Pi.allTools(pi)
     |> Array.to_list
     |> List.filter((tool: Pi.toolInfo) =>
-         Names.Set.mem(tool.name, selection)
+         Names.Set.mem(tool.name, selection) && Pi.callable(tool)
        );
   Search.rank(
     params.query,

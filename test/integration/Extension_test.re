@@ -31,6 +31,25 @@ let start = (~settings=Some(settings()), ()) => {
   fake;
 };
 
+let startWithModelOnly = () => {
+  let fake =
+    start(
+      ~settings=
+        Some(
+          settings(
+            ~baseTools={|["read", "edit", "echo", "count", "ask"]|},
+            (),
+          ),
+        ),
+      (),
+    );
+  FakePi.register(
+    fake,
+    FakePi.builtin(~exposure=PiTool.modelOnly, "ask", "Ask the user"),
+  );
+  fake;
+};
+
 let callThroughProxy =
     (fake, ~tool, ~intent="Check the behavior", ~arguments="{}", ()) =>
   FakePi.call(
@@ -294,6 +313,69 @@ describe("tool_call", () => {
     |> toEqual(([|"read"|], true, true));
   });
 
+  test("keeps the declarations of tools it cannot call", () => {
+    let fake = startWithModelOnly();
+    let changes =
+      switch (FakePi.find(fake, "tool_call").prepareLoadout) {
+      | Some(prepare) =>
+        prepare(
+          FakePi.loadout(
+            ~guidelines=[],
+            ~notCallable=["ask", "tool_call"],
+            [
+              {
+                name: "read",
+                description: "Read a file",
+              },
+              {
+                name: "ask",
+                description: "Ask the user",
+              },
+              {
+                name: "tool_call",
+                description: "Proxy",
+              },
+            ],
+          ),
+        )
+      | None => failwith("tool_call must prepare the loadout")
+      };
+    let description =
+      Option.value(
+        Js.Dict.get(changes.descriptions, "tool_call"),
+        ~default="",
+      );
+    expect((
+      changes.hiddenDeclarations,
+      Js.String.includes(~search="- ask", description),
+    ))
+    |> toEqual(([|"read"|], false));
+  });
+
+  testPromise("refuses a selected tool it cannot call", () =>
+    callThroughProxy(startWithModelOnly(), ~tool="ask", ())
+    |> Js.Promise.then_(text =>
+         Js.Promise.resolve(
+           expect(text)
+           |> toEqual(
+                "ask cannot be called through tool_call: call it directly",
+              ),
+         )
+       )
+  );
+
+  testPromise("lists only the tools it can call", () =>
+    callThroughProxy(startWithModelOnly(), ~tool="bash", ())
+    |> Js.Promise.then_(text =>
+         Js.Promise.resolve(
+           expect(text)
+           |> toEqual(
+                "Tool \"bash\" is not available. Available tools: count, echo, edit, read",
+              ),
+         )
+       )
+  );
+
   test("renders the tool, the intent and the arguments", () => {
     let rendered =
       switch (FakePi.find(start(), "tool_call").renderCall) {
@@ -314,7 +396,17 @@ describe("tool_call", () => {
   });
 });
 
-describe("tool_find", () =>
+describe("tool_find", () => {
+  testPromise("leaves out the tools tool_call cannot call", () =>
+    FakePi.call(startWithModelOnly(), "tool_find", {|{"query": "ask user"}|})
+    |> Js.Promise.then_(result =>
+         Js.Promise.resolve(
+           expect(FakePi.text(result))
+           |> toEqual("No matching tools found."),
+         )
+       )
+  );
+
   testPromise("searches the selected tools only", () =>
     FakePi.call(start(), "tool_find", {|{"query": "shell"}|})
     |> Js.Promise.then_(result => {
@@ -327,5 +419,5 @@ describe("tool_find", () =>
            |> toEqual((true, false)),
          );
        })
-  )
-);
+  );
+});

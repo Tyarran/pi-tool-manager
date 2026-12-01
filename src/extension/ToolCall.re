@@ -41,14 +41,26 @@ let resultOf = (pi, name, outcome: PiTool.outcome) => {
   rejectedBeforeRunning ? withExpectedParameters(pi, name, result) : result;
 };
 
+let notCallable = pi =>
+  Pi.allTools(pi)
+  |> Array.to_list
+  |> List.filter(tool => !Pi.callable(tool))
+  |> List.map((tool: Pi.toolInfo) => tool.name)
+  |> Names.Set.of_list;
+
+let check = (pi, ~selection, params) => {
+  let direct = Names.Set.inter(selection, notCallable(pi));
+  Names.Set.mem(params.tool, direct)
+    ? Error(Catalog.callDirectly(params.tool))
+    : Proxy.checkCall(
+        ~selection=Names.Set.diff(selection, direct),
+        ~tool=params.tool,
+        ~intent=params.intent,
+      );
+};
+
 let execute = (pi, ~selection, params, signal, onUpdate, context) =>
-  switch (
-    Proxy.checkCall(
-      ~selection=selection(),
-      ~tool=params.tool,
-      ~intent=params.intent,
-    )
-  ) {
+  switch (check(pi, ~selection=selection(), params)) {
   | Error(message) => Js.Promise.resolve(PiTool.failure(message))
   | Ok () =>
     PiTool.executeTool(
@@ -95,11 +107,17 @@ let renderCall = (args, theme, _context) => {
 };
 
 let prepareLoadout = loadout => {
+  let callable =
+    PiTool.callable(loadout)
+    |> Array.to_list
+    |> List.map((tool: PiTool.declared) => tool.name)
+    |> Names.Set.of_list;
   let hidden =
     PiTool.declared(loadout)
     |> Array.to_list
     |> List.filter((tool: PiTool.declared) =>
-         !Names.Set.mem(tool.name, Proxy.tools)
+         Names.Set.mem(tool.name, callable)
+         && !Names.Set.mem(tool.name, Proxy.tools)
        );
   let guidelines =
     List.concat_map(

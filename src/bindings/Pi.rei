@@ -24,6 +24,7 @@ type toolInfo = {
   description: string,
   parameters: Js.Json.t,
   namespace: option(namespace),
+  exposure: option(string),
 };
 
 type command = {
@@ -37,6 +38,8 @@ type block = {
   block: bool,
   reason: string,
 };
+
+let callable: toolInfo => bool;
 
 let notify: (ui, string, level) => unit;
 

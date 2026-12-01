@@ -15,4 +15,6 @@ let foundTools: list(found) => string;
 
 let expectedParameters: (~name: string, Js.Json.t) => string;
 
+let callDirectly: string => string;
+
 let blocked: string => string;

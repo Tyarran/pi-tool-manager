@@ -67,6 +67,13 @@ let expectedParameters = (~name, schema) =>
     schemaBlock(schema),
   );
 
+let callDirectly = name =>
+  Printf.sprintf(
+    "%s cannot be called through %s: call it directly",
+    name,
+    Proxy.toolCall,
+  );
+
 let blocked = name =>
   Printf.sprintf(
     "%s is not allowed by the active tool selection (%s)",
