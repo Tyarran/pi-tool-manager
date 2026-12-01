@@ -23,9 +23,7 @@ type param = {
   flag: option(string),
 };
 
-type token =
-  | Literal(string)
-  | Placeholder(string);
+type token = Token.t = | Literal(string) | Placeholder(string);
 
 type command =
   | Argv(list(token))

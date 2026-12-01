@@ -23,9 +23,7 @@ type param = {
   flag: option(string),
 };
 
-type token =
-  | Literal(string)
-  | Placeholder(string);
+type token = Token.t = | Literal(string) | Placeholder(string);
 
 type command =
   | Argv(list(token))
@@ -67,7 +65,7 @@ let defaultOutput = {
 
 let ( let* ) = Result.bind;
 
-let placeholder = name => "{" ++ name ++ "}";
+let placeholder = Token.placeholder;
 
 let strings = Decode.list(Decode.string);
 
@@ -213,126 +211,17 @@ let decodeArgv = (path, json) =>
     };
   };
 
-type shellContext =
-  | Unquoted
-  | SingleQuoted
-  | DoubleQuoted
-  | Backquoted
-  | Comment;
-
-let endsWord = char =>
-  switch (char) {
-  | ' '
-  | '\t'
-  | '\n'
-  | '|'
-  | ';'
-  | '&'
-  | '('
-  | ')'
-  | '<'
-  | '>' => true
-  | _ => false
-  };
-
-let startsWord = char => char == '=' || endsWord(char);
-
-let shellPlaceholderAt = (text, index, ~declared) =>
-  if (text.[index] == '{') {
-    switch (String.index_from_opt(text, index, '}')) {
-    | Some(close) =>
-      let name = String.sub(text, index + 1, close - index - 1);
-      Names.Set.mem(name, declared) ? Some(name) : None;
-    | None => None
-    };
-  } else {
-    None;
-  };
-
-let tokenizeShell = (path, text, ~declared) => {
-  let length = String.length(text);
-  let at = index => index >= 0 && index < length ? Some(text.[index]) : None;
-  let wordStart = index =>
-    Option.fold(~none=true, ~some=startsWord, at(index - 1));
-  let wordEnd = index => Option.fold(~none=true, ~some=endsWord, at(index));
-  let commentStart = index =>
-    Option.fold(~none=true, ~some=endsWord, at(index - 1));
-  let hereDocument = index =>
-    at(index + 1) == Some('<')
-    && at(index + 2) != Some('<')
-    && at(index - 1) != Some('<');
-  let literal = (start, stop, tokens) =>
-    stop > start
-      ? [Literal(String.sub(text, start, stop - start)), ...tokens] : tokens;
-  let fail = (name, reason) =>
-    Decode.fail(
-      path,
-      Printf.sprintf("placeholder %s %s", placeholder(name), reason),
-    );
-  let rec scan = (index, start, context, afterHereDocument, tokens) =>
-    if (index >= length) {
-      Ok(List.rev(literal(start, length, tokens)));
-    } else {
-      switch (shellPlaceholderAt(text, index, ~declared)) {
-      | Some(name) =>
-        let close = index + String.length(name) + 2;
-        switch (context) {
-        | SingleQuoted
-        | DoubleQuoted =>
-          fail(name, "must not be quoted: values are quoted automatically")
-        | Backquoted => fail(name, "must not be inside backquotes")
-        | Comment => fail(name, "must not be inside a comment")
-        | Unquoted when afterHereDocument =>
-          fail(name, "must not follow a here-document")
-        | Unquoted when !(wordStart(index) && wordEnd(close)) =>
-          fail(name, "must be a separate shell word")
-        | Unquoted =>
-          scan(
-            close,
-            close,
-            Unquoted,
-            false,
-            [Placeholder(name), ...literal(start, index, tokens)],
-          )
-        };
-      | None =>
-        let continue = context =>
-          scan(index + 1, start, context, afterHereDocument, tokens);
-        switch (context, text.[index]) {
-        | (Unquoted | DoubleQuoted | Backquoted, '\\') =>
-          scan(index + 2, start, context, afterHereDocument, tokens)
-        | (Unquoted, '\'') => continue(SingleQuoted)
-        | (Unquoted, '"') => continue(DoubleQuoted)
-        | (Unquoted, '`') => continue(Backquoted)
-        | (Unquoted, '#') when commentStart(index) => continue(Comment)
-        | (Unquoted, '<') when hereDocument(index) =>
-          scan(index + 2, start, Unquoted, true, tokens)
-        | (SingleQuoted, '\'')
-        | (DoubleQuoted, '"')
-        | (Backquoted, '`')
-        | (Comment, '\n') => continue(Unquoted)
-        | _ => continue(context)
-        };
-      };
-    };
-  scan(0, 0, Unquoted, false, []);
-};
-
 let decodeShell = (~declared, path, json) => {
   let* text = Decode.string(path, json);
   if (String.trim(text) == "") {
     Decode.fail(path, "must not be empty");
   } else {
-    let* tokens = tokenizeShell(path, text, ~declared);
+    let* tokens = ShellTemplate.tokenize(path, text, ~declared);
     Ok(Shell(tokens));
   };
 };
 
-let tokenPlaceholder = token =>
-  switch (token) {
-  | Placeholder(name) => Some(name)
-  | Literal(_) => None
-  };
+let tokenPlaceholder = Token.placeholderName;
 
 let commandPlaceholders = command =>
   switch (command) {
