@@ -59,18 +59,20 @@ let check = (pi, ~selection, params) => {
       );
 };
 
-let execute = (pi, ~selection, params, signal, onUpdate, context) =>
+let execute = (pi, ~selection, id, params, signal, onUpdate, context) =>
   switch (check(pi, ~selection=selection(), params)) {
   | Error(message) => Js.Promise.resolve(PiTool.failure(message))
   | Ok () =>
-    PiTool.executeTool(
-      context,
-      params.tool,
-      Option.value(params.arguments, ~default=emptyArguments),
-      {
-        signal,
-        onUpdate,
-      },
+    Intent.during(id, () =>
+      PiTool.executeTool(
+        context,
+        params.tool,
+        Option.value(params.arguments, ~default=emptyArguments),
+        {
+          signal,
+          onUpdate,
+        },
+      )
     )
     |> Js.Promise.then_(outcome =>
          Js.Promise.resolve(resultOf(pi, params.tool, outcome))
@@ -168,7 +170,7 @@ let register = (pi, ~selection) =>
       ~reachesTools,
       ~prepareLoadout,
       ~renderCall,
-      (_id, params, signal, onUpdate, context) =>
-      execute(pi, ~selection, params, signal, onUpdate, context)
+      (id, params, signal, onUpdate, context) =>
+      execute(pi, ~selection, id, params, signal, onUpdate, context)
     ),
   );

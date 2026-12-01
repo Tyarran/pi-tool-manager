@@ -3,6 +3,7 @@ type t = {
   defaultPreset: option(string),
   presets: Names.Map.t(Selection.preset),
   tools: list(CommandTool.Spec.t),
+  strictIntent: bool,
 };
 
 let key: string;

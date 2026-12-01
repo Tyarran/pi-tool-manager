@@ -17,4 +17,6 @@ let expectedParameters: (~name: string, Js.Json.t) => string;
 
 let callDirectly: string => string;
 
+let intentRequired: string => string;
+
 let blocked: string => string;

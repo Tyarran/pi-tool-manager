@@ -74,6 +74,14 @@ let callDirectly = name =>
     Proxy.toolCall,
   );
 
+let intentRequired = name =>
+  Printf.sprintf(
+    "%s must be called through %s with an intent (strictIntent, %s)",
+    name,
+    Proxy.toolCall,
+    Config.key,
+  );
+
 let blocked = name =>
   Printf.sprintf(
     "%s is not allowed by the active tool selection (%s)",

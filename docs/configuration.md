@@ -23,6 +23,7 @@ The extension reads the `pi-tool-manager` key from pi's settings: `~/.pi/agent/s
 | `presets` | object | Preset name → list of entries, described below. |
 | `defaultPreset` | string | Preset applied at session start. Without it, the base list is used. |
 | `tools` | object | [Command-line tools](command-tools.md) to register. |
+| `strictIntent` | boolean | Require every call to a selected tool to go through `tool_call`. See [strictIntent](how-it-works.md#strictintent). |
 | `inheritEnv` / `allowedEnv` | boolean / string[] | Default [environment](command-tools.md#tool-definition) of the command-line tools. |
 
 ## Preset entries

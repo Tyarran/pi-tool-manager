@@ -32,7 +32,11 @@ type command = {
   handler: (string, context) => unit,
 };
 
-type toolCall = {toolName: string};
+type toolCall = {
+  toolName: string,
+  toolCallId: string,
+  parentToolCallId: option(string),
+};
 
 type block = {
   block: bool,

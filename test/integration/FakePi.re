@@ -166,8 +166,18 @@ let startSession = fake => ignore(emit(fake, "session_start", Js.Json.null));
 
 let startTurn = fake => ignore(emit(fake, "turn_start", Js.Json.null));
 
-let blockReason = (fake, toolName) =>
-  switch (emit(fake, "tool_call", toolCallEvent({ toolName: toolName }))) {
+let blockReason = (~id="direct", ~parent=?, fake, toolName) =>
+  switch (
+    emit(
+      fake,
+      "tool_call",
+      toolCallEvent({
+        toolName,
+        toolCallId: id,
+        parentToolCallId: parent,
+      }),
+    )
+  ) {
   | [block, ..._] => Some(block.reason)
   | [] => None
   };
@@ -194,13 +204,18 @@ let isInvalid = args =>
   | None => false
   };
 
-let rec toolContext = fake =>
+let rec toolContext = (fake, ~parent) =>
   toToolContext({
     cwd: projectDirectory,
-    executeTool: (name, args, _options) => executeNested(fake, name, args),
+    executeTool: (name, args, _options) =>
+      executeNested(fake, ~parent, name, args),
   })
-and executeNested = (fake, name, args) =>
-  switch (blockReason(fake, name), Hashtbl.find_opt(fake.tools, name)) {
+and executeNested = (fake, ~parent, name, args) => {
+  let id = parent ++ "/1";
+  switch (
+    blockReason(~id, ~parent, fake, name),
+    Hashtbl.find_opt(fake.tools, name),
+  ) {
   | (Some(reason), _) => Js.Promise.resolve(rejected(reason))
   | (None, None) =>
     Js.Promise.resolve(rejected("Tool " ++ name ++ " not found"))
@@ -210,11 +225,11 @@ and executeNested = (fake, name, args) =>
     Js.Promise.resolve(rejected("Validation failed"))
   | (None, Some(tool)) =>
     tool.execute(
-      "nested",
+      id,
       args,
       Js.Nullable.null,
       Js.Nullable.null,
-      toolContext(fake),
+      toolContext(fake, ~parent=id),
     )
     |> Js.Promise.then_((result: PiTool.result) =>
          Js.Promise.resolve({
@@ -224,6 +239,7 @@ and executeNested = (fake, name, args) =>
          })
        )
   };
+};
 
 let find = (fake, name) =>
   switch (Hashtbl.find_opt(fake.tools, name)) {
@@ -231,13 +247,13 @@ let find = (fake, name) =>
   | None => failwith("unknown tool " ++ name)
   };
 
-let call = (fake, name, args) =>
+let call = (~id="call", fake, name, args) =>
   find(fake, name).execute(
-    "call",
+    id,
     Js.Json.parseExn(args),
     Js.Nullable.null,
     Js.Nullable.null,
-    toolContext(fake),
+    toolContext(fake, ~parent=id),
   );
 
 let active = fake => Names.Set.elements(fake.active);

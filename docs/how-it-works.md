@@ -19,6 +19,13 @@ Selected tools that other tools cannot call, such as `model-only` tools that ask
 
 Any tool outside the selection is blocked, including calls made indirectly from `codemode` scripts or loaded by `tool_search`. Before every turn, the extension checks the active tools again: tools that registered late, such as the tools of an MCP server that connected after the session started, are enabled when they are selected and disabled otherwise.
 
+## strictIntent
+
+By default, the intent is only recorded for calls made through `tool_call`: a `codemode` script, for example, can call a selected tool without one. Set `"strictIntent": true` to block every call to a selected tool that does not come from a running `tool_call`.
+
+- `tool_call` and `tool_find` stay available, as well as selected tools that `tool_call` cannot run, such as `model-only` tools.
+- `codemode` scripts can no longer call the selected tools: the agent calls them through `tool_call` instead.
+
 ## Commands
 
 | Command | Effect |

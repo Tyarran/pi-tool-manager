@@ -33,6 +33,23 @@ let sync = pi =>
   | Invalid(_) => ()
   };
 
+let callable = (pi, name) =>
+  Pi.allTools(pi)
+  |> Array.to_list
+  |> List.find_opt((tool: Pi.toolInfo) => tool.name == name)
+  |> Option.fold(~none=true, ~some=Pi.callable);
+
+let bypassesIntent = (pi, call: Pi.toolCall) =>
+  !Names.Set.mem(call.toolName, Proxy.tools)
+  && callable(pi, call.toolName)
+  && !Option.fold(~none=false, ~some=Intent.isRunning, call.parentToolCallId);
+
+let block = reason =>
+  Js.Undefined.return({
+    Pi.block: true,
+    reason,
+  });
+
 let check = (pi, call: Pi.toolCall) =>
   switch (State.get()) {
   | Active(config, session)
@@ -44,10 +61,9 @@ let check = (pi, call: Pi.toolCall) =>
             ~known=knownTools(pi),
             call.toolName,
           ) =>
-    Js.Undefined.return({
-      Pi.block: true,
-      reason: Catalog.blocked(call.toolName),
-    })
+    block(Catalog.blocked(call.toolName))
+  | Active(config, _) when config.strictIntent && bypassesIntent(pi, call) =>
+    block(Catalog.intentRequired(call.toolName))
   | Active(_)
   | NotConfigured
   | Invalid(_) => Js.Undefined.empty

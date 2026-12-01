@@ -1,9 +1,15 @@
 open Jest;
 open Expect;
 
-let settings = (~baseTools={|["read", "edit", "bash", "echo", "count"]|}, ()) =>
+let settings =
+    (
+      ~baseTools={|["read", "edit", "bash", "echo", "count"]|},
+      ~strictIntent=false,
+      (),
+    ) =>
   Printf.sprintf(
     {|{
+  "strictIntent": %b,
   "baseTools": %s,
   "defaultPreset": "no-bash",
   "presets": {"no-bash": ["-bash"], "read-only": ["read"]},
@@ -21,6 +27,7 @@ let settings = (~baseTools={|["read", "edit", "bash", "echo", "count"]|}, ()) =>
     }
   }
 }|},
+    strictIntent,
     baseTools,
   );
 
@@ -431,6 +438,76 @@ describe("tool_call", () => {
     expect(FakePi.renderedText(rendered).text)
     |> toEqual(
          "<toolTitle>*tool_call* <accent>edit\n<muted>Fix a typo\n<dim>{\"path\":\"a\"}",
+       );
+  });
+});
+
+describe("strictIntent", () => {
+  let startStrict = () => {
+    let fake =
+      start(
+        ~settings=
+          Some(
+            settings(
+              ~baseTools={|["read", "edit", "echo", "count", "ask"]|},
+              ~strictIntent=true,
+              (),
+            ),
+          ),
+        (),
+      );
+    FakePi.register(
+      fake,
+      FakePi.builtin(~exposure=PiTool.modelOnly, "ask", "Ask the user"),
+    );
+    fake;
+  };
+
+  testAll(
+    "blocks selected tools called without tool_call",
+    [
+      (
+        None,
+        "read",
+        Some(
+          "read must be called through tool_call with an intent (strictIntent, pi-tool-manager)",
+        ),
+      ),
+      (
+        Some("codemode-1"),
+        "read",
+        Some(
+          "read must be called through tool_call with an intent (strictIntent, pi-tool-manager)",
+        ),
+      ),
+      (None, "tool_call", None),
+      (None, "tool_find", None),
+      (None, "ask", None),
+    ],
+    ((parent, tool, expected)) =>
+    expect(FakePi.blockReason(~parent?, startStrict(), tool))
+    |> toEqual(expected)
+  );
+
+  testPromise("runs the tools called through tool_call", () =>
+    callThroughProxy(startStrict(), ~tool="read", ())
+    |> Js.Promise.then_(text =>
+         Js.Promise.resolve(expect(text) |> toEqual("ran read"))
+       )
+  );
+
+  testPromise("blocks the calls of tool_call once it has finished", () => {
+    let fake = startStrict();
+    callThroughProxy(fake, ~tool="read", ())
+    |> Js.Promise.then_(_ =>
+         Js.Promise.resolve(
+           expect(FakePi.blockReason(~parent="call", fake, "read"))
+           |> toEqual(
+                Some(
+                  "read must be called through tool_call with an intent (strictIntent, pi-tool-manager)",
+                ),
+              ),
+         )
        );
   });
 });

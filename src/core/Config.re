@@ -3,6 +3,7 @@ type t = {
   defaultPreset: option(string),
   presets: Names.Map.t(Selection.preset),
   tools: list(CommandTool.Spec.t),
+  strictIntent: bool,
 };
 
 let key = "pi-tool-manager";
@@ -57,11 +58,14 @@ let decodeConfig = (path, json) => {
       path,
       fields,
     );
+  let* strictIntent =
+    Decode.fieldOr(Decode.bool, "strictIntent", ~default=false, path, fields);
   Ok({
     baseTools,
     defaultPreset,
     presets,
     tools: List.map(snd, Names.Map.bindings(tools)),
+    strictIntent,
   });
 };
 
