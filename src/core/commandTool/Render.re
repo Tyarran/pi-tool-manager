@@ -42,24 +42,15 @@ let argumentsFor = (spec: Spec.t, values, name) =>
 let quote = text =>
   "'" ++ String.concat("'\\''", String.split_on_char('\'', text)) ++ "'";
 
-let replaceAll = (~search, ~by, text) =>
-  text |> Js.String.split(~sep=search) |> Js.Array.join(~sep=by);
+let shellWord = (spec, values, token: Spec.token) =>
+  switch (token) {
+  | Literal(text) => text
+  | Placeholder(name) =>
+    String.concat(" ", List.map(quote, argumentsFor(spec, values, name)))
+  };
 
-let shellCommand = (spec: Spec.t, values, text) =>
-  Names.Map.fold(
-    (name, _, text) =>
-      replaceAll(
-        ~search=Spec.placeholder(name),
-        ~by=
-          String.concat(
-            " ",
-            List.map(quote, argumentsFor(spec, values, name)),
-          ),
-        text,
-      ),
-    spec.parameters,
-    text,
-  );
+let shellCommand = (spec, values, tokens) =>
+  String.concat("", List.map(shellWord(spec, values), tokens));
 
 let renderToken = (spec, values, ~home, token: Spec.token) =>
   switch (token) {
@@ -69,7 +60,11 @@ let renderToken = (spec, values, ~home, token: Spec.token) =>
 
 let argv = (spec: Spec.t, values, ~home) =>
   switch (spec.command) {
-  | Shell(text) => [shellProgram, "-c", shellCommand(spec, values, text)]
+  | Shell(tokens) => [
+      shellProgram,
+      "-c",
+      shellCommand(spec, values, tokens),
+    ]
   | Argv(tokens) =>
     List.concat_map(renderToken(spec, values, ~home), tokens)
   };

@@ -50,6 +50,13 @@ An absent parameter removes its token from the command. The result returned to t
 
 Set `"shell": true` to run a command that needs pipes, redirections or chaining. `command` is then a string run with `/bin/sh -c`, and every injected value is single-quoted, so it is never interpreted by the shell. Only `{name}` where `name` is a declared parameter is replaced: other braces, such as `awk '{print $1}'`, stay as written. An absent parameter is replaced by nothing.
 
+The command is parsed when the configuration loads, and placeholders are replaced in a single pass: a value is never processed again, even if it contains `{name}`. Single quotes are only safe when the placeholder is a shell word of its own, so the configuration is rejected when a placeholder is:
+
+- inside single or double quotes, such as `"{message}"`: values are already quoted;
+- inside backquotes or a comment;
+- after a here-document (`<<`);
+- glued to other characters, such as `${name}` or `{a}{b}`. A placeholder may follow `=`, as in `--since={since}`.
+
 ```json
 "recent_logs": {
   "description": "Show the last lines of a systemd unit's logs",

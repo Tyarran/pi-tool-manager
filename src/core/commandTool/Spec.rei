@@ -29,7 +29,7 @@ type token =
 
 type command =
   | Argv(list(token))
-  | Shell(string);
+  | Shell(list(token));
 
 type output = {
   maxLines: int,

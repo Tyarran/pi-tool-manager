@@ -48,9 +48,15 @@ describe("CommandTool.Spec.decode", () => {
   test("keeps other braces of a shell command", () =>
     expect(Specs.logs.command)
     |> toEqual(
-         CommandTool.Spec.Shell(
-           "journalctl -u {unit} {since} | tail -n {lines} | awk '{print $1}'",
-         ),
+         CommandTool.Spec.Shell([
+           Literal("journalctl -u "),
+           Placeholder("unit"),
+           Literal(" "),
+           Placeholder("since"),
+           Literal(" | tail -n "),
+           Placeholder("lines"),
+           Literal(" | awk '{print $1}'"),
+         ]),
        )
   );
 
@@ -122,6 +128,38 @@ describe("CommandTool.Spec.decode", () => {
       (
         {|{"description": "d", "command": ["ls"], "env": {"A": 1}}|},
         "tools.tool.env.A must be a string",
+      ),
+      (
+        {|{"description": "d", "shell": true, "command": "echo \"{m}\"", "parameters": {"m": {"type": "string"}}}|},
+        "tools.tool.command placeholder {m} must not be quoted: values are quoted automatically",
+      ),
+      (
+        {|{"description": "d", "shell": true, "command": "echo '{m}'", "parameters": {"m": {"type": "string"}}}|},
+        "tools.tool.command placeholder {m} must not be quoted: values are quoted automatically",
+      ),
+      (
+        {|{"description": "d", "shell": true, "command": "echo `echo {m}`", "parameters": {"m": {"type": "string"}}}|},
+        "tools.tool.command placeholder {m} must not be inside backquotes",
+      ),
+      (
+        {|{"description": "d", "shell": true, "command": "ls # {m}", "parameters": {"m": {"type": "string"}}}|},
+        "tools.tool.command placeholder {m} must not be inside a comment",
+      ),
+      (
+        {|{"description": "d", "shell": true, "command": "cat <<EOF\n{m}\nEOF", "parameters": {"m": {"type": "string"}}}|},
+        "tools.tool.command placeholder {m} must not follow a here-document",
+      ),
+      (
+        {|{"description": "d", "shell": true, "command": "echo \\{m}", "parameters": {"m": {"type": "string"}}}|},
+        "tools.tool declares an unused parameter \"m\"",
+      ),
+      (
+        {|{"description": "d", "shell": true, "command": "echo ${m}", "parameters": {"m": {"type": "string"}}}|},
+        "tools.tool.command placeholder {m} must be a separate shell word",
+      ),
+      (
+        {|{"description": "d", "shell": true, "command": "echo {m}{n}", "parameters": {"m": {"type": "string"}, "n": {"type": "string"}}}|},
+        "tools.tool.command placeholder {m} must be a separate shell word",
       ),
     ],
     ((text, expected)) =>

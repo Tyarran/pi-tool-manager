@@ -29,7 +29,7 @@ type token =
 
 type command =
   | Argv(list(token))
-  | Shell(string);
+  | Shell(list(token));
 
 type output = {
   maxLines: int,
@@ -184,10 +184,119 @@ let decodeArgv = (path, json) =>
     };
   };
 
-let decodeShell = (path, json) => {
+type shellContext =
+  | Unquoted
+  | SingleQuoted
+  | DoubleQuoted
+  | Backquoted
+  | Comment;
+
+let endsWord = char =>
+  switch (char) {
+  | ' '
+  | '\t'
+  | '\n'
+  | '|'
+  | ';'
+  | '&'
+  | '('
+  | ')'
+  | '<'
+  | '>' => true
+  | _ => false
+  };
+
+let startsWord = char => char == '=' || endsWord(char);
+
+let shellPlaceholderAt = (text, index, ~declared) =>
+  if (text.[index] == '{') {
+    switch (String.index_from_opt(text, index, '}')) {
+    | Some(close) =>
+      let name = String.sub(text, index + 1, close - index - 1);
+      Names.Set.mem(name, declared) ? Some(name) : None;
+    | None => None
+    };
+  } else {
+    None;
+  };
+
+let tokenizeShell = (path, text, ~declared) => {
+  let length = String.length(text);
+  let at = index => index >= 0 && index < length ? Some(text.[index]) : None;
+  let wordStart = index =>
+    Option.fold(~none=true, ~some=startsWord, at(index - 1));
+  let wordEnd = index => Option.fold(~none=true, ~some=endsWord, at(index));
+  let commentStart = index =>
+    Option.fold(~none=true, ~some=endsWord, at(index - 1));
+  let hereDocument = index =>
+    at(index + 1) == Some('<')
+    && at(index + 2) != Some('<')
+    && at(index - 1) != Some('<');
+  let literal = (start, stop, tokens) =>
+    stop > start
+      ? [Literal(String.sub(text, start, stop - start)), ...tokens] : tokens;
+  let fail = (name, reason) =>
+    Decode.fail(
+      path,
+      Printf.sprintf("placeholder %s %s", placeholder(name), reason),
+    );
+  let rec scan = (index, start, context, afterHereDocument, tokens) =>
+    if (index >= length) {
+      Ok(List.rev(literal(start, length, tokens)));
+    } else {
+      switch (shellPlaceholderAt(text, index, ~declared)) {
+      | Some(name) =>
+        let close = index + String.length(name) + 2;
+        switch (context) {
+        | SingleQuoted
+        | DoubleQuoted =>
+          fail(name, "must not be quoted: values are quoted automatically")
+        | Backquoted => fail(name, "must not be inside backquotes")
+        | Comment => fail(name, "must not be inside a comment")
+        | Unquoted when afterHereDocument =>
+          fail(name, "must not follow a here-document")
+        | Unquoted when !(wordStart(index) && wordEnd(close)) =>
+          fail(name, "must be a separate shell word")
+        | Unquoted =>
+          scan(
+            close,
+            close,
+            Unquoted,
+            false,
+            [Placeholder(name), ...literal(start, index, tokens)],
+          )
+        };
+      | None =>
+        let continue = context =>
+          scan(index + 1, start, context, afterHereDocument, tokens);
+        switch (context, text.[index]) {
+        | (Unquoted | DoubleQuoted | Backquoted, '\\') =>
+          scan(index + 2, start, context, afterHereDocument, tokens)
+        | (Unquoted, '\'') => continue(SingleQuoted)
+        | (Unquoted, '"') => continue(DoubleQuoted)
+        | (Unquoted, '`') => continue(Backquoted)
+        | (Unquoted, '#') when commentStart(index) => continue(Comment)
+        | (Unquoted, '<') when hereDocument(index) =>
+          scan(index + 2, start, Unquoted, true, tokens)
+        | (SingleQuoted, '\'')
+        | (DoubleQuoted, '"')
+        | (Backquoted, '`')
+        | (Comment, '\n') => continue(Unquoted)
+        | _ => continue(context)
+        };
+      };
+    };
+  scan(0, 0, Unquoted, false, []);
+};
+
+let decodeShell = (~declared, path, json) => {
   let* text = Decode.string(path, json);
-  String.trim(text) == ""
-    ? Decode.fail(path, "must not be empty") : Ok(Shell(text));
+  if (String.trim(text) == "") {
+    Decode.fail(path, "must not be empty");
+  } else {
+    let* tokens = tokenizeShell(path, text, ~declared);
+    Ok(Shell(tokens));
+  };
 };
 
 let tokenPlaceholder = token =>
@@ -196,15 +305,11 @@ let tokenPlaceholder = token =>
   | Literal(_) => None
   };
 
-let commandPlaceholders = (command, ~declared) =>
+let commandPlaceholders = command =>
   switch (command) {
-  | Argv(tokens) =>
+  | Argv(tokens)
+  | Shell(tokens) =>
     Names.Set.of_list(List.filter_map(tokenPlaceholder, tokens))
-  | Shell(text) =>
-    Names.Set.filter(
-      name => Js.String.includes(~search=placeholder(name), text),
-      declared,
-    )
   };
 
 let conditionNames = parameters =>
@@ -224,7 +329,7 @@ let checkReferences = (path, command, env, parameters) => {
   let declared = Names.keys(parameters);
   let used =
     Names.Set.union(
-      commandPlaceholders(command, ~declared),
+      commandPlaceholders(command),
       Names.Map.fold(
         (_, token, used) =>
           switch (tokenPlaceholder(token)) {
@@ -292,13 +397,18 @@ let decode = (name, path, json) => {
   let* description = Decode.field(Decode.string, "description", path, fields);
   let* shell =
     Decode.fieldOr(Decode.bool, "shell", ~default=false, path, fields);
-  let* command =
-    Decode.field(shell ? decodeShell : decodeArgv, "command", path, fields);
   let* parameters =
     Decode.fieldOr(
       Decode.dict(decodeParam),
       "parameters",
       ~default=Names.Map.empty,
+      path,
+      fields,
+    );
+  let* command =
+    Decode.field(
+      shell ? decodeShell(~declared=Names.keys(parameters)) : decodeArgv,
+      "command",
       path,
       fields,
     );

@@ -46,6 +46,10 @@ describe("CommandTool.Render.argv", () => {
         {|{"unit": "ssh"}|},
         "journalctl -u 'ssh'  | tail -n  | awk '{print $1}'",
       ),
+      (
+        {|{"unit": "{since}", "since": "$(id)\n`id`"}|},
+        "journalctl -u '{since}' '--since' '$(id)\n`id`' | tail -n  | awk '{print $1}'",
+      ),
     ],
     ((text, expected)) =>
     expect(render(Specs.logs, text))
