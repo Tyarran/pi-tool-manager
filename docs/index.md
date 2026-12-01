@@ -36,9 +36,9 @@ flowchart LR
 
 ## Guides
 
-- [How it works](how-it-works.md): the selection, `tool_call` and `tool_find`, the strict whitelist and the commands.
-- [Selection and presets](configuration.md): `baseTools`, presets and how global and project settings merge.
-- [Command-line tools](command-tools.md): declare tools in JSON, with validated parameters and an optional shell mode.
+- [How it works](how-it-works.md): the selection, `tool_call` and `tool_find`, the strict whitelist, `strictIntent`, the audit log and the commands.
+- [Selection and presets](configuration.md): `baseTools`, presets, `*` patterns, `allow` / `ask` / `deny` policies, and how global and project settings merge.
+- [Command-line tools](command-tools.md): declare tools in JSON, with validated parameters, a controlled environment and an optional shell mode.
 
 ## Project
 

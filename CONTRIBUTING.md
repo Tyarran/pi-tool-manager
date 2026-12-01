@@ -24,7 +24,7 @@ The CI checks formatting, builds and runs the tests on every push.
 ```
 src/
 ├── core/         Pure domain logic. Knows nothing about pi or Node.
-├── bindings/     Typed externals for pi, the pi TUI, Node and TypeBox. No logic.
+├── bindings/     Typed externals for pi, the pi TUI and Node. No logic.
 └── extension/    Wires the core to pi: state, events, commands and tools.
 test/
 ├── core/         Unit tests of the core modules.
@@ -41,19 +41,25 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 |---|---|
 | `Results` | Combine results over lists |
 | `Names` | `Set` and `Map` of names (tools, presets, parameters) |
+| `Glob` | `*` patterns of tool and variable names |
 | `Decode` | JSON decoders that report the path of the faulty value |
-| `Selection` | Tool selection modifiers (`Add`, `Remove`), presets and their resolution |
+| `Selection` | Tool selection modifiers (`Add`, `Remove`), presets, patterns and their resolution |
 | `Session` | Active preset and adjustments of the current session |
 | `CommandParser` | Parsing of the `/tool-preset` and `/tool` arguments |
 | `Config` | The `pi-tool-manager` settings, decoded once into precise types |
+| `Policy` | `allow` / `ask` / `deny` policies and the permission of a tool |
+| `Audit` | Audit log configuration and the JSON events it records |
 | `Proxy` | The `tool_call` and `tool_find` tools: names, parameters and call checks |
-| `Catalog` | Texts shown to the model by `tool_call` and `tool_find` |
+| `Catalog` | Texts shown to the model and to the user |
 | `Search` | BM25 ranking of tools for `tool_find` |
+| `CommandTool.Token` | Literal and placeholder tokens of a command |
+| `CommandTool.ShellTemplate` | Tokenization of shell commands and the placement rules of their placeholders |
 | `CommandTool.Spec` | Definition of a command-line tool, decoded from the configuration |
 | `CommandTool.Arguments` | Arguments sent by the model, decoded and checked against the definition |
 | `CommandTool.Render` | Program arguments, shell command, environment and working directory of a call |
+| `CommandTool.Environment` | Variables inherited from pi's environment |
 | `CommandTool.Schema` | JSON Schema of a command-line tool |
-| `CommandTool.Output` | Truncation of the command output |
+| `CommandTool.Output` | Bounded output buffer and truncation |
 | `CommandTool.Outcome` | How a command ended and the text returned to the model |
 
 ### Bindings
@@ -64,11 +70,14 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 
 | Module | Responsibility |
 |---|---|
-| `State` | The only mutable state: the configuration and the session |
-| `Guard` | Keeps the active tools in sync and blocks calls outside the selection |
+| `State` | The only module-level mutable state: configuration, session, running intents, audit session, log directory |
+| `Guard` | Keeps the active tools in sync, and decides each call: selection, `strictIntent`, policies and confirmation |
+| `Intent` | The `tool_call` executions in progress and their intents |
+| `AuditLog` | Writes the audit events |
 | `Commands` | `/tool-preset` and `/tool` |
 | `ToolCall`, `ToolFind`, `CommandTools` | Registration of the tools |
-| `Runner` | Runs a process and collects its output |
+| `Runner` | Runs a process, bounds its output and kills its process group |
+| `Logs` | Private files holding the full output of truncated commands |
 | `Extension` | Entry point: wires everything together, nothing else |
 
 ## Code guidelines
@@ -88,7 +97,7 @@ Prefer variants to booleans, strings and options that depend on each other.
 ```reason
 type command =
   | Argv(list(token))
-  | Shell(string);
+  | Shell(list(token));
 ```
 
 rather than a `shell: bool` next to a `command` whose type depends on it.
@@ -106,6 +115,7 @@ rather than a `shell: bool` next to a `command` whose type depends on it.
 - Chain results with `let*` (`Result.bind`) instead of nested `switch`.
 - Error messages are English sentences that name the faulty value: `pi-tool-manager.presets.code contains an empty tool name`.
 - `failwith` and exceptions are only acceptable in tests.
+- In `extension/`, effects that may throw (files, signals) are wrapped in `try` where they happen: a failing log or kill never crashes pi.
 
 ### Match exhaustively
 
@@ -136,7 +146,7 @@ Code explains itself through names and types. Do not add comments; rename or ext
 
 ### State
 
-`State` holds the only `ref` of the project, behind functions (`State.get`, `State.set`). Other modules receive values, not the state.
+`State` holds every module-level `ref` of the project, behind functions (`State.get`, `State.updateAudit`…). Other modules receive values, or go through these functions. The only other `ref`s are local to a function, such as the supervision of a process in `Runner`.
 
 ### Formatting
 
@@ -146,8 +156,8 @@ Run `npm run fmt` before committing. The CI rejects unformatted code.
 
 - Every core module has a test file named after it: `test/core/Selection_test.re`, `test/core/CommandToolSpec_test.re` for `CommandTool.Spec`.
 - Tests use the public interface (`.rei`) only.
-- Prefer `testAll` with a table of cases to repeated tests.
-- Integration tests in `test/integration/` load the extension with a fake pi written in Reason and check its behavior: registered tools, active tools, blocked calls, commands, and real command execution. JavaScript packages that Jest cannot load (ES modules such as `@earendil-works/pi-tui`) are mapped to stubs in `test/stubs/`.
+- Prefer `testAll` with a table of cases to repeated tests. `testAll` has no promise version: for asynchronous cases, iterate over the table with `List.iter` and `testPromise`.
+- Integration tests in `test/integration/` load the extension with a fake pi written in Reason and check its behavior: registered tools, active tools, blocked calls, confirmations, commands, the audit log, and real command execution. `FakePi` models what the extension relies on: tool exposures, `parentToolCallId`, annotations, `ctx.ui.confirm`, `tool_result` events. Extend it when the extension starts relying on another behavior of pi. JavaScript packages that Jest cannot load (ES modules such as `@earendil-works/pi-tui`) are mapped to stubs in `test/stubs/`.
 - A bug fix comes with a test that fails without the fix.
 
 ## Workflow
