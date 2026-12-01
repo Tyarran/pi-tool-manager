@@ -21,17 +21,6 @@ let toolNames = parsed(Selection.parseNames);
 
 let preset = _name => parsed(Selection.parsePreset);
 
-let checkDefaultPreset = (path, presets, defaultPreset) =>
-  switch (defaultPreset) {
-  | Some(name) when !Names.Map.mem(name, presets) =>
-    Decode.fail(
-      path ++ ".defaultPreset",
-      Printf.sprintf("names an unknown preset \"%s\"", name),
-    )
-  | Some(_)
-  | None => Ok()
-  };
-
 let decodeConfig = (path, json) => {
   let* fields = Decode.object_(path, json);
   let* baseTools = Decode.field(toolNames, "baseTools", path, fields);
@@ -45,7 +34,14 @@ let decodeConfig = (path, json) => {
     );
   let* defaultPreset =
     Decode.optionalField(Decode.string, "defaultPreset", path, fields);
-  let* () = checkDefaultPreset(path, presets, defaultPreset);
+  let presetNames = Names.keys(presets);
+  let* () =
+    Decode.checkKnown(
+      ~known=presetNames,
+      ~what="preset",
+      path ++ ".defaultPreset",
+      Option.to_list(defaultPreset),
+    );
   let* environment =
     CommandTool.Spec.decodeEnvironment(
       ~defaults=CommandTool.Spec.defaultEnvironment,
@@ -62,12 +58,7 @@ let decodeConfig = (path, json) => {
     );
   let* strictIntent =
     Decode.fieldOr(Decode.bool, "strictIntent", ~default=false, path, fields);
-  let* policy =
-    Policy.decode(
-      ~presets=List.map(fst, Names.Map.bindings(presets)),
-      path,
-      fields,
-    );
+  let* policy = Policy.decode(~presets=presetNames, path, fields);
   let* audit = Audit.decode(path, fields);
   Ok({
     baseTools,
@@ -86,5 +77,4 @@ let decode = settings =>
   | Some(json) => decodeConfig(key, json) |> Result.map(Option.some)
   };
 
-let presetNames = config =>
-  List.map(fst, Names.Map.bindings(config.presets));
+let presetNames = config => Names.Set.elements(Names.keys(config.presets));

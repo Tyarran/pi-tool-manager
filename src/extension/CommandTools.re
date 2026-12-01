@@ -1,25 +1,24 @@
-let workingDirectory = (spec, ~home, ~projectDirectory) =>
-  switch (CommandTool.Render.workingDirectory(spec, ~home)) {
-  | Some(directory) => Node.resolvePath(projectDirectory, directory)
-  | None => projectDirectory
-  };
-
 let execute =
     (spec: CommandTool.Spec.t, args, signal, context: PiTool.context) =>
   switch (CommandTool.Arguments.decode(spec, args)) {
   | Error(message) => Js.Promise.resolve(PiTool.failure(message))
   | Ok(values) =>
-    let home = Node.homedir();
+    let invocation =
+      CommandTool.Render.invocation(
+        spec,
+        values,
+        ~home=Node.homedir(),
+        ~parent=Node.environment(),
+      );
     Runner.run(
       {
-        argv: CommandTool.Render.argv(spec, values, ~home),
-        env:
-          CommandTool.Environment.make(
-            spec.environment,
-            ~parent=Array.to_list(Js.Dict.entries(Node.environment())),
-            CommandTool.Render.env(spec, values, ~home),
-          ),
-        cwd: workingDirectory(spec, ~home, ~projectDirectory=context.cwd),
+        argv: invocation.argv,
+        env: invocation.env,
+        cwd:
+          switch (invocation.cwd) {
+          | Some(directory) => Node.resolvePath(context.cwd, directory)
+          | None => context.cwd
+          },
         timeout: spec.timeout,
         output: spec.output,
       },

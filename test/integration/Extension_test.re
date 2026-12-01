@@ -1,6 +1,9 @@
 open Jest;
 open Expect;
 
+[@mel.module "node:fs"]
+external readFile: (string, [@mel.as "utf8"] _) => string = "readFileSync";
+
 let settings =
     (
       ~baseTools={|["read", "edit", "bash", "echo", "count"]|},
@@ -31,31 +34,29 @@ let settings =
     baseTools,
   );
 
-let start = (~settings=Some(settings()), ()) => {
+let start = (~settings=Some(settings()), ~tools=[], ()) => {
   let fake = FakePi.create(settings);
   Extension.activate(FakePi.api(fake));
   FakePi.startSession(fake);
+  List.iter(FakePi.register(fake), tools);
   fake;
 };
 
-let startWithModelOnly = () => {
-  let fake =
-    start(
-      ~settings=
-        Some(
-          settings(
-            ~baseTools={|["read", "edit", "echo", "count", "ask"]|},
-            (),
-          ),
+let ask = FakePi.builtin(~exposure=PiTool.modelOnly, "ask", "Ask the user");
+
+let startWithAsk = (~strictIntent=false, ()) =>
+  start(
+    ~settings=
+      Some(
+        settings(
+          ~baseTools={|["read", "edit", "echo", "count", "ask"]|},
+          ~strictIntent,
+          (),
         ),
-      (),
-    );
-  FakePi.register(
-    fake,
-    FakePi.builtin(~exposure=PiTool.modelOnly, "ask", "Ask the user"),
+      ),
+    ~tools=[ask],
+    (),
   );
-  fake;
-};
 
 let callThroughProxy =
     (fake, ~tool, ~intent="Check the behavior", ~arguments="{}", ()) =>
@@ -70,6 +71,16 @@ let callThroughProxy =
     ),
   )
   |> Js.Promise.then_(result => Js.Promise.resolve(FakePi.text(result)));
+
+let resolvesTo = (matcher, promise) =>
+  promise
+  |> Js.Promise.then_(value => Js.Promise.resolve(matcher(expect(value))));
+
+let strictIntentReason = tool =>
+  Some(
+    tool
+    ++ " must be called through tool_call with an intent (strictIntent, pi-tool-manager)",
+  );
 
 describe("session start", () => {
   test("activates the default preset and the proxy tools", () =>
@@ -151,12 +162,6 @@ describe("commands", () => {
   );
 });
 
-let expectReason = (expected, reason) =>
-  reason
-  |> Js.Promise.then_(reason =>
-       Js.Promise.resolve(expect(reason) |> toEqual(expected))
-     );
-
 describe("guard", () => {
   testPromise("selects late tools matched by a pattern", () => {
     let fake =
@@ -168,39 +173,40 @@ describe("guard", () => {
               (),
             ),
           ),
+        ~tools=[
+          FakePi.builtin("mcp__docs__search", "Search docs"),
+          FakePi.builtin("mcp__jira__search", "Search Jira"),
+        ],
         (),
       );
-    FakePi.register(
-      fake,
-      FakePi.builtin("mcp__docs__search", "Search docs"),
-    );
-    FakePi.register(
-      fake,
-      FakePi.builtin("mcp__jira__search", "Search Jira"),
-    );
     FakePi.startTurn(fake);
     Js.Promise.all2((
       FakePi.blockReason(fake, "mcp__docs__fetch"),
       FakePi.blockReason(fake, "mcp__jira__search"),
     ))
     |> Js.Promise.then_(((docs, jira)) =>
-         Js.Promise.resolve(
-           expect((FakePi.active(fake), docs, Option.is_some(jira)))
-           |> toEqual((
-                [
-                  "count",
-                  "echo",
-                  "mcp__docs__search",
-                  "read",
-                  "tool_call",
-                  "tool_find",
-                ],
-                None,
-                true,
-              )),
-         )
+         Js.Promise.resolve((
+           FakePi.active(fake),
+           docs,
+           Option.is_some(jira),
+         ))
+       )
+    |> resolvesTo(
+         toEqual((
+           [
+             "count",
+             "echo",
+             "mcp__docs__search",
+             "read",
+             "tool_call",
+             "tool_find",
+           ],
+           None,
+           true,
+         )),
        );
   });
+
   test("re-applies the selection when tools appear", () => {
     let fake =
       start(
@@ -211,10 +217,12 @@ describe("guard", () => {
               (),
             ),
           ),
+        ~tools=[
+          FakePi.builtin("late", "Registered late"),
+          FakePi.builtin("intruder", "Not selected"),
+        ],
         (),
       );
-    FakePi.register(fake, FakePi.builtin("late", "Registered late"));
-    FakePi.register(fake, FakePi.builtin("intruder", "Not selected"));
     FakePi.startTurn(fake);
     expect(FakePi.active(fake))
     |> toEqual([
@@ -231,7 +239,7 @@ describe("guard", () => {
   List.iter(
     ((tool, expected)) =>
       testPromise("blocks calls outside the selection: " ++ tool, () =>
-        FakePi.blockReason(start(), tool) |> expectReason(expected)
+        FakePi.blockReason(start(), tool) |> resolvesTo(toEqual(expected))
       ),
     [
       (
@@ -249,31 +257,21 @@ describe("guard", () => {
 describe("tool_call", () => {
   testPromise("runs a selected tool", () =>
     callThroughProxy(start(), ~tool="read", ())
-    |> Js.Promise.then_(text =>
-         Js.Promise.resolve(expect(text) |> toEqual("ran read"))
-       )
+    |> resolvesTo(toEqual("ran read"))
   );
 
   testPromise("refuses a tool outside the selection", () =>
     callThroughProxy(start(), ~tool="bash", ())
-    |> Js.Promise.then_(text =>
-         Js.Promise.resolve(
-           expect(text)
-           |> toEqual(
-                "Tool \"bash\" is not available. Available tools: count, echo, edit, read",
-              ),
-         )
+    |> resolvesTo(
+         toEqual(
+           "Tool \"bash\" is not available. Available tools: count, echo, edit, read",
+         ),
        )
   );
 
   testPromise("requires an intent", () =>
     callThroughProxy(start(), ~tool="read", ~intent=" ", ())
-    |> Js.Promise.then_(text =>
-         Js.Promise.resolve(
-           expect(text)
-           |> toEqual("intent must explain why the tool is called"),
-         )
-       )
+    |> resolvesTo(toEqual("intent must explain why the tool is called"))
   );
 
   testPromise("returns the expected parameters of a rejected call", () =>
@@ -283,13 +281,8 @@ describe("tool_call", () => {
       ~arguments={|{"invalid": true}|},
       (),
     )
-    |> Js.Promise.then_(text =>
-         Js.Promise.resolve(
-           expect(text)
-           |> toContainString(
-                "Validation failed\nExpected parameters of read:",
-              ),
-         )
+    |> resolvesTo(
+         toContainString("Validation failed\nExpected parameters of read:"),
        )
   );
 
@@ -300,11 +293,7 @@ describe("tool_call", () => {
       ~arguments={|{"words": ["a b", "$(whoami)"]}|},
       (),
     )
-    |> Js.Promise.then_(text =>
-         Js.Promise.resolve(
-           expect(text) |> toEqual("stdout:\na b|$(whoami)|\n\nExit code: 0"),
-         )
-       )
+    |> resolvesTo(toEqual("stdout:\na b|$(whoami)|\n\nExit code: 0"))
   );
 
   testPromise("rejects invalid arguments of a command tool", () =>
@@ -314,11 +303,7 @@ describe("tool_call", () => {
       ~arguments={|{"words": ["--evil"]}|},
       (),
     )
-    |> Js.Promise.then_(text =>
-         Js.Promise.resolve(
-           expect(text) |> toEqual("words does not allow \"--evil\""),
-         )
-       )
+    |> resolvesTo(toEqual("words does not allow \"--evil\""))
   );
 
   testPromise("quotes the values of a shell command", () =>
@@ -328,40 +313,29 @@ describe("tool_call", () => {
       ~arguments={|{"words": ["a", "b; echo hacked"]}|},
       (),
     )
-    |> Js.Promise.then_(text =>
-         Js.Promise.resolve(
-           expect(text) |> toEqual("stdout:\n2\n\nExit code: 0"),
-         )
-       )
+    |> resolvesTo(toEqual("stdout:\n2\n\nExit code: 0"))
   );
 
   test("hides the selected tools and describes them", () => {
-    let fake = start();
     let changes =
-      switch (FakePi.find(fake, "tool_call").prepareLoadout) {
-      | Some(prepare) =>
-        prepare(
-          FakePi.loadout(
-            ~guidelines=[("read", ["Use read to inspect files."])],
-            [
-              {
-                name: "read",
-                description: "Read a file",
-              },
-              {
-                name: "tool_call",
-                description: "Proxy",
-              },
-            ],
-          ),
-        )
-      | None => failwith("tool_call must prepare the loadout")
-      };
-    let description =
-      Option.value(
-        Js.Dict.get(changes.descriptions, "tool_call"),
-        ~default="",
+      FakePi.prepareLoadout(
+        start(),
+        "tool_call",
+        FakePi.loadout(
+          ~guidelines=[("read", ["Use read to inspect files."])],
+          [
+            {
+              name: "read",
+              description: "Read a file",
+            },
+            {
+              name: "tool_call",
+              description: "Proxy",
+            },
+          ],
+        ),
       );
+    let description = FakePi.description(changes, "tool_call");
     expect((
       changes.hiddenDeclarations,
       Js.String.includes(~search="- read: Read a file", description),
@@ -371,65 +345,52 @@ describe("tool_call", () => {
   });
 
   test("keeps the declarations of tools it cannot call", () => {
-    let fake = startWithModelOnly();
     let changes =
-      switch (FakePi.find(fake, "tool_call").prepareLoadout) {
-      | Some(prepare) =>
-        prepare(
-          FakePi.loadout(
-            ~guidelines=[],
-            ~notCallable=["ask", "tool_call"],
-            [
-              {
-                name: "read",
-                description: "Read a file",
-              },
-              {
-                name: "ask",
-                description: "Ask the user",
-              },
-              {
-                name: "tool_call",
-                description: "Proxy",
-              },
-            ],
-          ),
-        )
-      | None => failwith("tool_call must prepare the loadout")
-      };
-    let description =
-      Option.value(
-        Js.Dict.get(changes.descriptions, "tool_call"),
-        ~default="",
+      FakePi.prepareLoadout(
+        startWithAsk(),
+        "tool_call",
+        FakePi.loadout(
+          ~guidelines=[],
+          ~notCallable=["ask", "tool_call"],
+          [
+            {
+              name: "read",
+              description: "Read a file",
+            },
+            {
+              name: "ask",
+              description: "Ask the user",
+            },
+            {
+              name: "tool_call",
+              description: "Proxy",
+            },
+          ],
+        ),
       );
     expect((
       changes.hiddenDeclarations,
-      Js.String.includes(~search="- ask", description),
+      Js.String.includes(
+        ~search="- ask",
+        FakePi.description(changes, "tool_call"),
+      ),
     ))
     |> toEqual(([|"read"|], false));
   });
 
   testPromise("refuses a selected tool it cannot call", () =>
-    callThroughProxy(startWithModelOnly(), ~tool="ask", ())
-    |> Js.Promise.then_(text =>
-         Js.Promise.resolve(
-           expect(text)
-           |> toEqual(
-                "ask cannot be called through tool_call: call it directly",
-              ),
-         )
+    callThroughProxy(startWithAsk(), ~tool="ask", ())
+    |> resolvesTo(
+         toEqual("ask cannot be called through tool_call: call it directly"),
        )
   );
 
   testPromise("lists only the tools it can call", () =>
-    callThroughProxy(startWithModelOnly(), ~tool="bash", ())
-    |> Js.Promise.then_(text =>
-         Js.Promise.resolve(
-           expect(text)
-           |> toEqual(
-                "Tool \"bash\" is not available. Available tools: count, echo, edit, read",
-              ),
-         )
+    callThroughProxy(startWithAsk(), ~tool="bash", ())
+    |> resolvesTo(
+         toEqual(
+           "Tool \"bash\" is not available. Available tools: count, echo, edit, read",
+         ),
        )
   );
 
@@ -454,48 +415,18 @@ describe("tool_call", () => {
 });
 
 describe("strictIntent", () => {
-  let startStrict = () => {
-    let fake =
-      start(
-        ~settings=
-          Some(
-            settings(
-              ~baseTools={|["read", "edit", "echo", "count", "ask"]|},
-              ~strictIntent=true,
-              (),
-            ),
-          ),
-        (),
-      );
-    FakePi.register(
-      fake,
-      FakePi.builtin(~exposure=PiTool.modelOnly, "ask", "Ask the user"),
-    );
-    fake;
-  };
+  let startStrict = () => startWithAsk(~strictIntent=true, ());
 
   List.iter(
     ((parent, tool, expected)) =>
       testPromise(
         "blocks selected tools called without tool_call: " ++ tool, () =>
         FakePi.blockReason(~parent?, startStrict(), tool)
-        |> expectReason(expected)
+        |> resolvesTo(toEqual(expected))
       ),
     [
-      (
-        None,
-        "read",
-        Some(
-          "read must be called through tool_call with an intent (strictIntent, pi-tool-manager)",
-        ),
-      ),
-      (
-        Some("codemode-1"),
-        "read",
-        Some(
-          "read must be called through tool_call with an intent (strictIntent, pi-tool-manager)",
-        ),
-      ),
+      (None, "read", strictIntentReason("read")),
+      (Some("codemode-1"), "read", strictIntentReason("read")),
       (None, "tool_call", None),
       (None, "tool_find", None),
       (None, "ask", None),
@@ -504,9 +435,7 @@ describe("strictIntent", () => {
 
   testPromise("runs the tools called through tool_call", () =>
     callThroughProxy(startStrict(), ~tool="read", ())
-    |> Js.Promise.then_(text =>
-         Js.Promise.resolve(expect(text) |> toEqual("ran read"))
-       )
+    |> resolvesTo(toEqual("ran read"))
   );
 
   testPromise("blocks the calls of tool_call once it has finished", () => {
@@ -514,12 +443,8 @@ describe("strictIntent", () => {
     callThroughProxy(fake, ~tool="read", ())
     |> Js.Promise.then_(_ =>
          FakePi.blockReason(~parent="call", fake, "read")
-         |> expectReason(
-              Some(
-                "read must be called through tool_call with an intent (strictIntent, pi-tool-manager)",
-              ),
-            )
-       );
+       )
+    |> resolvesTo(toEqual(strictIntentReason("read")));
   });
 });
 
@@ -544,13 +469,10 @@ describe("policies", () => {
 
   testPromise("blocks denied tools", () =>
     callThroughProxy(startWithPolicies(), ~tool="bash", ())
-    |> Js.Promise.then_(text =>
-         Js.Promise.resolve(
-           expect(text)
-           |> toContainString(
-                "bash is denied by the tool policy (pi-tool-manager)",
-              ),
-         )
+    |> resolvesTo(
+         toContainString(
+           "bash is denied by the tool policy (pi-tool-manager)",
+         ),
        )
   );
 
@@ -564,39 +486,32 @@ describe("policies", () => {
       (),
     )
     |> Js.Promise.then_(text =>
-         Js.Promise.resolve(
-           expect((text, fake.confirmations))
-           |> toEqual((
-                "ran edit",
-                [
-                  (
-                    "Allow edit?",
-                    "Intent: Fix the typo\nArguments: {\"path\":\"a\"}",
-                  ),
-                ],
-              )),
-         )
+         Js.Promise.resolve((text, fake.confirmations))
+       )
+    |> resolvesTo(
+         toEqual((
+           "ran edit",
+           [
+             (
+               "Allow edit?",
+               "Intent: Fix the typo\nArguments: {\"path\":\"a\"}",
+             ),
+           ],
+         )),
        );
   });
 
   testPromise("blocks a tool the user refuses", () =>
     callThroughProxy(startWithPolicies(~answer=false, ()), ~tool="edit", ())
-    |> Js.Promise.then_(text =>
-         Js.Promise.resolve(
-           expect(text) |> toContainString("edit was not approved"),
-         )
-       )
+    |> resolvesTo(toContainString("edit was not approved"))
   );
 
   testPromise("blocks tools to confirm without a user interface", () =>
     callThroughProxy(startWithPolicies(), ~tool="edit", ())
-    |> Js.Promise.then_(text =>
-         Js.Promise.resolve(
-           expect(text)
-           |> toContainString(
-                "edit needs a confirmation, which is not available without a user interface (pi-tool-manager)",
-              ),
-         )
+    |> resolvesTo(
+         toContainString(
+           "edit needs a confirmation, which is not available without a user interface (pi-tool-manager)",
+         ),
        )
   );
 
@@ -604,18 +519,13 @@ describe("policies", () => {
     let fake = startWithPolicies(~answer=true, ());
     FakePi.runCommand(fake, "tool-preset", "review");
     FakePi.blockReason(fake, "edit")
-    |> expectReason(
-         Some("edit is denied by the tool policy (pi-tool-manager)"),
+    |> resolvesTo(
+         toEqual(
+           Some("edit is denied by the tool policy (pi-tool-manager)"),
+         ),
        );
   });
 });
-
-[@mel.module "node:fs"]
-external readFile: (string, [@mel.as "utf8"] _) => string = "readFileSync";
-
-[@mel.module "node:os"] external tmpdir: unit => string = "tmpdir";
-
-[@mel.module "node:crypto"] external randomUUID: unit => string = "randomUUID";
 
 describe("audit log", () => {
   let fields = [
@@ -639,9 +549,28 @@ describe("audit log", () => {
     );
   };
 
+  let readEvents = file => {
+    let lines =
+      readFile(file)
+      |> String.trim
+      |> String.split_on_char('\n')
+      |> List.map(summary);
+    Node.remove(
+      file,
+      {
+        recursive: false,
+        force: true,
+      },
+    );
+    lines;
+  };
+
   testPromise("records calls, decisions and selection changes", () => {
     let file =
-      tmpdir() ++ "/pi-tool-manager-audit-" ++ randomUUID() ++ ".jsonl";
+      Node.joinPath(
+        Node.tmpdir(),
+        "pi-tool-manager-audit-" ++ Node.randomUUID() ++ ".jsonl",
+      );
     let fake =
       start(
         ~settings=
@@ -664,45 +593,40 @@ describe("audit log", () => {
        )
     |> Js.Promise.then_(_ => {
          FakePi.runCommand(fake, "tool-preset", "read-only");
-         let lines =
-           readFile(file)
-           |> String.trim
-           |> String.split_on_char('\n')
-           |> List.map(summary);
-         Js.Promise.resolve(
-           expect(lines)
-           |> toEqual([
-                [
-                  ("type", {|"tool_call"|}),
-                  ("tool", {|"read"|}),
-                  ("intent", {|"Read the file"|}),
-                  ("preset", "null"),
-                  ("decision", {|"allowed"|}),
-                  ("reason", "null"),
-                  ("status", {|"success"|}),
-                  ("sessionId", {|"session-1"|}),
-                ],
-                [
-                  ("type", {|"tool_call"|}),
-                  ("tool", {|"edit"|}),
-                  ("intent", {|"Fix the typo"|}),
-                  ("preset", "null"),
-                  ("decision", {|"blocked"|}),
-                  (
-                    "reason",
-                    {|"edit is denied by the tool policy (pi-tool-manager)"|},
-                  ),
-                  ("status", "null"),
-                  ("sessionId", {|"session-1"|}),
-                ],
-                [
-                  ("type", {|"selection"|}),
-                  ("preset", {|"read-only"|}),
-                  ("sessionId", {|"session-1"|}),
-                ],
-              ]),
-         );
-       });
+         Js.Promise.resolve(readEvents(file));
+       })
+    |> resolvesTo(
+         toEqual([
+           [
+             ("type", {|"tool_call"|}),
+             ("tool", {|"read"|}),
+             ("intent", {|"Read the file"|}),
+             ("preset", "null"),
+             ("decision", {|"allowed"|}),
+             ("reason", "null"),
+             ("status", {|"success"|}),
+             ("sessionId", {|"session-1"|}),
+           ],
+           [
+             ("type", {|"tool_call"|}),
+             ("tool", {|"edit"|}),
+             ("intent", {|"Fix the typo"|}),
+             ("preset", "null"),
+             ("decision", {|"blocked"|}),
+             (
+               "reason",
+               {|"edit is denied by the tool policy (pi-tool-manager)"|},
+             ),
+             ("status", "null"),
+             ("sessionId", {|"session-1"|}),
+           ],
+           [
+             ("type", {|"selection"|}),
+             ("preset", {|"read-only"|}),
+             ("sessionId", {|"session-1"|}),
+           ],
+         ]),
+       );
   });
 
   test("reports once that it cannot write", () => {
@@ -754,9 +678,7 @@ describe("command-line tool environment", () => {
       ~arguments={|{"name": "HOME"}|},
       (),
     )
-    |> Js.Promise.then_(text =>
-         Js.Promise.resolve(expect(text) |> toEqual("Exit code: 1"))
-       )
+    |> resolvesTo(toEqual("Exit code: 1"))
   );
 
   testPromise("passes the env of the tool", () =>
@@ -766,36 +688,26 @@ describe("command-line tool environment", () => {
       ~arguments={|{"name": "EXTRA"}|},
       (),
     )
-    |> Js.Promise.then_(text =>
-         Js.Promise.resolve(
-           expect(text) |> toEqual("stdout:\nyes\n\nExit code: 0"),
-         )
-       )
+    |> resolvesTo(toEqual("stdout:\nyes\n\nExit code: 0"))
   );
 });
 
 describe("tool_find", () => {
   testPromise("leaves out the tools tool_call cannot call", () =>
-    FakePi.call(startWithModelOnly(), "tool_find", {|{"query": "ask user"}|})
-    |> Js.Promise.then_(result =>
-         Js.Promise.resolve(
-           expect(FakePi.text(result))
-           |> toEqual("No matching tools found."),
-         )
-       )
+    FakePi.call(startWithAsk(), "tool_find", {|{"query": "ask user"}|})
+    |> Js.Promise.then_(result => Js.Promise.resolve(FakePi.text(result)))
+    |> resolvesTo(toEqual("No matching tools found."))
   );
 
   testPromise("searches the selected tools only", () =>
     FakePi.call(start(), "tool_find", {|{"query": "shell"}|})
     |> Js.Promise.then_(result => {
          let text = FakePi.text(result);
-         Js.Promise.resolve(
-           expect((
-             Js.String.includes(~search="## count", text),
-             Js.String.includes(~search="## bash", text),
-           ))
-           |> toEqual((true, false)),
-         );
+         Js.Promise.resolve((
+           Js.String.includes(~search="## count", text),
+           Js.String.includes(~search="## bash", text),
+         ));
        })
+    |> resolvesTo(toEqual((true, false)))
   );
 });

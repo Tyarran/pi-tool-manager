@@ -50,6 +50,14 @@ type loadout = {
 
 type renderedText = {text: string};
 
+type textContent = {
+  [@mel.as "type"]
+  kind: string,
+  text: string,
+};
+
+external toText: PiTool.content => textContent = "%identity";
+
 external toPi: api => Pi.api = "%identity";
 
 external toUi: ui => Pi.ui = "%identity";
@@ -67,8 +75,6 @@ external toLoadout: loadout => PiTool.loadout = "%identity";
 external exposureName: PiTool.exposure => string = "%identity";
 
 external renderedText: PiTui.component => renderedText = "%identity";
-
-external toolCallEvent: Pi.toolCall => Js.Json.t = "%identity";
 
 type eventHandler = (Js.Json.t, Pi.context) => Js.Undefined.t(Pi.block);
 
@@ -144,7 +150,7 @@ let infoWith = (~annotations=?, tool: tool) => {
   annotations,
 };
 
-let isCallable = (tool: tool) => Pi.callable(infoWith(tool));
+let isCallable = (tool: tool) => Tools.callable(infoWith(tool));
 
 let infoOf = (fake, tool: tool) =>
   infoWith(
@@ -194,13 +200,13 @@ let context = fake => {
 let emit = (fake, event, payload) =>
   Hashtbl.find_all(fake.handlers, event)
   |> List.rev
-  |> List.filter_map(handler =>
-       Js.Undefined.toOption(asHandler(handler, payload, context(fake)))
+  |> List.iter(handler =>
+       ignore(asHandler(handler, payload, context(fake)))
      );
 
-let startSession = fake => ignore(emit(fake, "session_start", Js.Json.null));
+let startSession = fake => emit(fake, "session_start", Js.Json.null);
 
-let startTurn = fake => ignore(emit(fake, "turn_start", Js.Json.null));
+let startTurn = fake => emit(fake, "turn_start", Js.Json.null);
 
 let emptyInput = Js.Json.object_(Js.Dict.empty());
 
@@ -281,16 +287,13 @@ and executeNested = (fake, ~parent, name, args) => {
            toolContext(fake, ~parent=id),
          )
          |> Js.Promise.then_((result: PiTool.result) => {
-              ignore(
-                emit(
-                  fake,
-                  "tool_result",
-                  toolResultEvent({
-                    toolName: name,
-                    toolCallId: id,
-                    isError: result.isError,
-                  }),
-                ),
+              emit(
+                fake,
+                "tool_result",
+                toolResultEvent({
+                  toolCallId: id,
+                  isError: result.isError,
+                }),
               );
               Js.Promise.resolve({
                 PiTool.result,
@@ -322,7 +325,10 @@ let active = fake => Names.Set.elements(fake.active);
 let text = (result: PiTool.result) =>
   result.content
   |> Array.to_list
-  |> List.filter_map(PiTool.textOf)
+  |> List.map(toText)
+  |> List.filter_map(content =>
+       content.kind == "text" ? Some(content.text) : None
+     )
   |> String.concat("\n");
 
 let theme =
@@ -330,6 +336,15 @@ let theme =
     fg: (color, text) => Printf.sprintf("<%s>%s", color, text),
     bold: text => "*" ++ text ++ "*",
   });
+
+let prepareLoadout = (fake, name, loadout) =>
+  switch (find(fake, name).prepareLoadout) {
+  | Some(prepare) => prepare(loadout)
+  | None => failwith(name ++ " must prepare the loadout")
+  };
+
+let description = (changes: PiTool.loadoutChanges, name) =>
+  Option.value(Js.Dict.get(changes.descriptions, name), ~default="");
 
 let loadout = (~guidelines, ~notCallable=[], declared) =>
   toLoadout({

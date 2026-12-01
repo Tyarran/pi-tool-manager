@@ -36,7 +36,7 @@ let selectionEvent:
     ~timestamp: string,
     ~sessionId: string,
     ~preset: option(string),
-    ~adjustments: list(string),
+    ~adjustments: list(Selection.modifier),
     list(string)
   ) =>
   Js.Json.t;

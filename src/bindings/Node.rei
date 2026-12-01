@@ -30,7 +30,7 @@ let onError: (childProcess, Js.Exn.t => unit) => unit;
 
 let kill: (int, string) => unit;
 
-let environment: unit => Js.Dict.t(string);
+let environment: unit => list((string, string));
 
 let aborted: abortSignal => bool;
 

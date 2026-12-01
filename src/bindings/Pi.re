@@ -51,22 +51,31 @@ type toolCall = {
 };
 
 type toolResult = {
-  toolName: string,
   toolCallId: string,
   isError: bool,
 };
+
+type exposure =
+  | Direct
+  | ModelOnly
+  | Codemode
+  | Deferred
+  | Hidden;
 
 type block = {
   block: bool,
   reason: string,
 };
 
-let callable = (tool: toolInfo) =>
+let exposureOf = (tool: toolInfo) =>
   switch (tool.exposure) {
-  | Some("model-only")
-  | Some("hidden") => false
+  | Some("direct") => Some(Direct)
+  | Some("model-only") => Some(ModelOnly)
+  | Some("codemode") => Some(Codemode)
+  | Some("deferred") => Some(Deferred)
+  | Some("hidden") => Some(Hidden)
   | Some(_)
-  | None => true
+  | None => None
   };
 
 [@mel.send] external sessionId: sessionManager => string = "getSessionId";

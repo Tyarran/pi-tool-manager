@@ -12,6 +12,8 @@ describe("Proxy.findLimit", () =>
   )
 );
 
+let notCallable = Helpers.names(["ask"]);
+
 describe("Proxy.checkCall", () =>
   testAll(
     "checks the tool and the intent",
@@ -23,8 +25,30 @@ describe("Proxy.checkCall", () =>
         "Run it",
         Error("Tool \"bash\" is not available. Available tools: edit, read"),
       ),
+      (
+        "ask",
+        "Ask the user",
+        Error("ask cannot be called through tool_call: call it directly"),
+      ),
     ],
     ((tool, intent, expected)) =>
-    expect(Proxy.checkCall(~selection, ~tool, ~intent)) |> toEqual(expected)
+    expect(
+      Proxy.checkCall(
+        ~selection=Names.Set.add("ask", selection),
+        ~notCallable,
+        ~tool,
+        ~intent,
+      ),
+    )
+    |> toEqual(expected)
+  )
+);
+
+describe("Proxy.checkFind", () =>
+  testAll(
+    "requires a query",
+    [("search", Ok()), (" ", Error("query must not be empty"))],
+    ((query, expected)) =>
+    expect(Proxy.checkFind(~query)) |> toEqual(expected)
   )
 );

@@ -67,13 +67,6 @@ let expectedParameters = (~name, schema) =>
     schemaBlock(schema),
   );
 
-let callDirectly = name =>
-  Printf.sprintf(
-    "%s cannot be called through %s: call it directly",
-    name,
-    Proxy.toolCall,
-  );
-
 let intentRequired = name =>
   Printf.sprintf(
     "%s must be called through %s with an intent (strictIntent, %s)",
@@ -96,16 +89,38 @@ let confirmationUnavailable = name =>
 
 let confirmTitle = name => Printf.sprintf("Allow %s?", name);
 
+let summary = (~maxLength, json) => {
+  let text = Js.Json.stringify(json);
+  String.length(text) > maxLength
+    ? String.sub(text, 0, maxLength) ++ {js|…|js} : text;
+};
+
+let maxConfirmArgumentsLength = 500;
+
 let confirmMessage = (~intent, ~arguments) =>
   [
     Option.map(intent => "Intent: " ++ intent, intent),
-    Some("Arguments: " ++ arguments),
+    Some(
+      "Arguments: "
+      ++ summary(~maxLength=maxConfirmArgumentsLength, arguments),
+    ),
   ]
   |> List.filter_map(Fun.id)
   |> String.concat("\n");
 
 let auditFailed = message =>
   Printf.sprintf("%s could not write its audit log: %s", Config.key, message);
+
+let notConfigured = Config.key ++ " is not configured";
+
+let invalidConfiguration = message =>
+  Printf.sprintf(
+    "%s is disabled, fix its configuration: %s",
+    Config.key,
+    message,
+  );
+
+let activeTools = tools => "Active tools: " ++ Names.join(tools);
 
 let blocked = name =>
   Printf.sprintf(

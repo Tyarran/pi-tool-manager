@@ -1,1 +1,2 @@
-let register: (Pi.api, ~selection: unit => Names.Set.t) => unit;
+let register:
+  (Pi.api, ~selection: (~known: Names.Set.t) => Names.Set.t) => unit;

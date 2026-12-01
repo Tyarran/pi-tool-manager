@@ -30,30 +30,30 @@ let foundOf = (tool: Pi.toolInfo) => {
 };
 
 let find = (pi, ~selection, params) => {
-  let selection = selection();
+  let tools = Tools.all(pi);
+  let selection = selection(~known=Tools.names(tools));
   let candidates =
-    Pi.allTools(pi)
-    |> Array.to_list
-    |> List.filter((tool: Pi.toolInfo) =>
-         Names.Set.mem(tool.name, selection) && Pi.callable(tool)
-       );
+    List.filter(
+      (tool: Pi.toolInfo) =>
+        Names.Set.mem(tool.name, selection) && Tools.callable(tool),
+      tools,
+    );
   Search.rank(
     params.query,
     List.map(documentOf, candidates),
     ~limit=Proxy.findLimit(params.limit),
   )
-  |> List.filter_map(name =>
-       List.find_opt((tool: Pi.toolInfo) => tool.name == name, candidates)
-     )
+  |> List.filter_map(Tools.find(candidates))
   |> List.map(foundOf)
   |> Catalog.foundTools;
 };
 
 let execute = (pi, ~selection, params) =>
   Js.Promise.resolve(
-    String.trim(params.query) == ""
-      ? PiTool.failure("query must not be empty")
-      : PiTool.success(find(pi, ~selection, params)),
+    switch (Proxy.checkFind(~query=params.query)) {
+    | Error(message) => PiTool.failure(message)
+    | Ok () => PiTool.success(find(pi, ~selection, params))
+    },
   );
 
 let register = (pi, ~selection) =>

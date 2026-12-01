@@ -7,10 +7,6 @@ let prefix = "pi-tool-manager-";
 
 let retentionMs = 7. *. 24. *. 3600. *. 1000.;
 
-let startsWithPrefix = name =>
-  String.length(name) >= String.length(prefix)
-  && String.sub(name, 0, String.length(prefix)) == prefix;
-
 let removeIfStale = (~now, path) =>
   try(
     if (now -. Node.stat(path).mtimeMs > retentionMs) {
@@ -31,7 +27,7 @@ let sweep = root =>
     let now = Js.Date.now();
     Node.readDirectory(root)
     |> Array.iter(name =>
-         if (startsWithPrefix(name)) {
+         if (String.starts_with(~prefix, name)) {
            removeIfStale(~now, Node.joinPath(root, name));
          }
        );

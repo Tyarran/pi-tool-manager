@@ -5,7 +5,7 @@ let start = (pi, context: Pi.context) => {
   switch (state) {
   | Active(config, session) =>
     List.iter(CommandTools.register(pi), config.tools);
-    Guard.apply(pi, config, session);
+    Guard.apply(pi, config, session, ~known=Tools.names(Tools.all(pi)));
   | Invalid(_) =>
     Option.iter(
       message => Pi.notify(context.ui, message, `error),
@@ -19,7 +19,6 @@ let activate = pi => {
   Pi.onSessionStart(pi, (_event, context) => start(pi, context));
   Guard.register(pi);
   Commands.register(pi);
-  let selection = () => State.selection(~known=Guard.knownTools(pi));
-  ToolCall.register(pi, ~selection);
-  ToolFind.register(pi, ~selection);
+  ToolCall.register(pi, ~selection=State.selection);
+  ToolFind.register(pi, ~selection=State.selection);
 };

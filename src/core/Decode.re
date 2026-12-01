@@ -4,6 +4,17 @@ let ( let* ) = Result.bind;
 
 let fail = (path, message) => Error(path ++ " " ++ message);
 
+let checkKnown = (~known, ~what, path, names) =>
+  switch (List.find_opt(name => !Names.Set.mem(name, known), names)) {
+  | Some(name) =>
+    fail(path, Printf.sprintf("names an unknown %s \"%s\"", what, name))
+  | None => Ok()
+  };
+
+let exceptionMessage = error =>
+  Option.bind(Js.Exn.asJsExn(error), Js.Exn.message)
+  |> Option.value(~default="unknown error");
+
 let string = (path, json) =>
   switch (Js.Json.classify(json)) {
   | JSONString(value) => Ok(value)

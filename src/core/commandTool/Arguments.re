@@ -9,19 +9,14 @@ type t = Names.Map.t(value);
 
 let ( let* ) = Result.bind;
 
-let startsWith = (~prefix, text) =>
-  String.length(text) >= String.length(prefix)
-  && String.sub(text, 0, String.length(prefix)) == prefix;
-
-let isShortOption = text =>
-  String.length(text) == 2 && text.[0] == '-' && text.[1] != '-';
-
 let isShortCluster = text =>
   String.length(text) >= 2 && text.[0] == '-' && text.[1] != '-';
 
+let isShortOption = text => String.length(text) == 2 && isShortCluster(text);
+
 let denies = (text, denied) =>
   text == denied
-  || startsWith(~prefix=denied ++ "=", text)
+  || String.starts_with(~prefix=denied ++ "=", text)
   || isShortOption(denied)
   && isShortCluster(text)
   && String.contains_from(text, 1, denied.[1]);
@@ -41,15 +36,9 @@ let checkEnum = (name, enum, text) =>
   | None => Ok()
   };
 
-let matches = (pattern, text) =>
-  Js.Re.test(
-    ~str=text,
-    Js.Re.fromStringWithFlags(pattern, ~flags=Spec.patternFlags),
-  );
-
-let checkPattern = (name, pattern, text) =>
-  switch (pattern) {
-  | Some(pattern) when !matches(pattern, text) =>
+let checkPattern = (name, compiled, text) =>
+  switch (compiled) {
+  | Some((pattern, regex)) when !Js.Re.test(~str=text, regex) =>
     Decode.fail(
       name,
       Printf.sprintf("must match %s, got \"%s\"", pattern, text),
@@ -62,10 +51,17 @@ let checkDeny = (name, deny, text) =>
   List.exists(denies(text), deny)
     ? Decode.fail(name, Printf.sprintf("does not allow \"%s\"", text)) : Ok();
 
-let checkText = (name, constraints: Spec.text, text) => {
-  let* () = checkEnum(name, constraints.enum, text);
-  let* () = checkPattern(name, constraints.pattern, text);
-  checkDeny(name, constraints.deny, text);
+let checkText = (name, constraints: Spec.text) => {
+  let compiled =
+    Option.map(
+      pattern => (pattern, Spec.patternRegex(pattern)),
+      constraints.pattern,
+    );
+  text => {
+    let* () = checkEnum(name, constraints.enum, text);
+    let* () = checkPattern(name, compiled, text);
+    checkDeny(name, constraints.deny, text);
+  };
 };
 
 let decodeValue = (name, kind: Spec.kind, json) =>
@@ -122,14 +118,14 @@ let checkPresence = (values, (name, param: Spec.param)) =>
 
 let decode = (spec: Spec.t, args) => {
   let parameters = Names.Map.bindings(spec.parameters);
-  let* decoded =
-    parameters
-    |> List.filter_map(((name, param: Spec.param)) =>
-         provided(args, name) |> Option.map(json => (name, param.kind, json))
-       )
-    |> Results.map(((name, kind, json)) =>
-         decodeValue(name, kind, json) |> Result.map(value => (name, value))
+  let decodeProvided = ((name, param: Spec.param)) =>
+    provided(args, name)
+    |> Option.map(json =>
+         decodeValue(name, param.kind, json)
+         |> Result.map(value => (name, value))
        );
+  let* decoded =
+    parameters |> List.filter_map(decodeProvided) |> Results.map(Fun.id);
   let values = Names.Map.of_seq(List.to_seq(decoded));
   let* () = Results.iter(checkPresence(values), parameters);
   Ok(values);

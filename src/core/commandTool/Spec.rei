@@ -57,8 +57,6 @@ let decodeEnvironment:
   (~defaults: environment, string, Js.Dict.t(Js.Json.t)) =>
   result(environment, string);
 
-let placeholder: string => string;
-
-let patternFlags: string;
+let patternRegex: string => Js.Re.t;
 
 let decode: (~environment: environment, string) => Decode.t(t);

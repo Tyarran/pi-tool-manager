@@ -8,59 +8,40 @@ let maxSummaryLength = 300;
 
 let emptyArguments = Js.Json.object_(Js.Dict.empty());
 
-let parametersOf = (pi, name) =>
-  Pi.allTools(pi)
-  |> Array.to_list
-  |> List.find_opt((tool: Pi.toolInfo) => tool.name == name)
-  |> Option.map((tool: Pi.toolInfo) => tool.parameters);
-
-let withExpectedParameters = (pi, name, result: PiTool.result) =>
-  switch (parametersOf(pi, name)) {
-  | Some(schema) =>
-    PiTool.withContent(
-      result,
-      ~content=
-        Array.append(
-          result.content,
-          [|PiTool.text(Catalog.expectedParameters(~name, schema))|],
-        ),
-      ~isError=true,
-    )
-  | None => result
+let expectedParameters = (pi, name, outcome: PiTool.outcome) =>
+  if (outcome.isError && Option.is_none(outcome.durationMs)) {
+    Tools.find(Tools.all(pi), name)
+    |> Option.map((tool: Pi.toolInfo) =>
+         [|PiTool.text(Catalog.expectedParameters(~name, tool.parameters))|]
+       )
+    |> Option.value(~default=[||]);
+  } else {
+    [||];
   };
 
-let resultOf = (pi, name, outcome: PiTool.outcome) => {
-  let result =
-    PiTool.withContent(
-      outcome.result,
-      ~content=outcome.result.content,
-      ~isError=outcome.isError,
-    );
-  let rejectedBeforeRunning =
-    outcome.isError && Option.is_none(outcome.durationMs);
-  rejectedBeforeRunning ? withExpectedParameters(pi, name, result) : result;
-};
-
-let notCallable = pi =>
-  Pi.allTools(pi)
-  |> Array.to_list
-  |> List.filter(tool => !Pi.callable(tool))
-  |> List.map((tool: Pi.toolInfo) => tool.name)
-  |> Names.Set.of_list;
+let resultOf = (pi, name, outcome: PiTool.outcome) =>
+  PiTool.withContent(
+    outcome.result,
+    ~content=
+      Array.append(
+        outcome.result.content,
+        expectedParameters(pi, name, outcome),
+      ),
+    ~isError=outcome.isError,
+  );
 
 let check = (pi, ~selection, params) => {
-  let direct = Names.Set.inter(selection, notCallable(pi));
-  Names.Set.mem(params.tool, direct)
-    ? Error(Catalog.callDirectly(params.tool))
-    : Proxy.checkCall(
-        ~selection=Names.Set.diff(selection, direct),
-        ~tool=params.tool,
-        ~intent=params.intent,
-      );
+  let tools = Tools.all(pi);
+  Proxy.checkCall(
+    ~selection=selection(~known=Tools.names(tools)),
+    ~notCallable=Tools.notCallable(tools),
+    ~tool=params.tool,
+    ~intent=params.intent,
+  );
 };
 
 let execute = (pi, ~selection, id, params, signal, onUpdate, context) =>
-  switch (check(pi, ~selection=selection(), params)) {
+  switch (check(pi, ~selection, params)) {
   | Error(message) => Js.Promise.resolve(PiTool.failure(message))
   | Ok () =>
     Intent.during(id, ~intent=params.intent, () =>
@@ -79,12 +60,6 @@ let execute = (pi, ~selection, id, params, signal, onUpdate, context) =>
        )
   };
 
-let summarize = json => {
-  let text = Js.Json.stringify(json);
-  String.length(text) > maxSummaryLength
-    ? String.sub(text, 0, maxSummaryLength) ++ "…" : text;
-};
-
 let renderCall = (args, theme, _context) => {
   let field = key =>
     Option.bind(Js.Json.decodeObject(args), fields =>
@@ -99,7 +74,12 @@ let renderCall = (args, theme, _context) => {
     Some(header),
     Option.map(PiTui.fg(theme, `muted), text("intent")),
     Option.map(
-      json => PiTui.fg(theme, `dim, summarize(json)),
+      json =>
+        PiTui.fg(
+          theme,
+          `dim,
+          Catalog.summary(~maxLength=maxSummaryLength, json),
+        ),
       field("arguments"),
     ),
   ]

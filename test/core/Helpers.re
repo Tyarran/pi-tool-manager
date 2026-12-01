@@ -8,6 +8,18 @@ let fields = text =>
 
 let names = Names.Set.of_list;
 
+let ok = result =>
+  switch (result) {
+  | Ok(value) => value
+  | Error(message) => failwith(message)
+  };
+
+let config = text =>
+  switch (ok(Config.decode(Some(json(text))))) {
+  | Some(config) => config
+  | None => failwith("expected a configuration")
+  };
+
 let message = result =>
   switch (result) {
   | Ok(_) => "ok"

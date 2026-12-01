@@ -27,18 +27,6 @@ let parseEntry = text =>
     };
   };
 
-let nameOf = entry =>
-  switch (entry) {
-  | Name(name) => Some(name)
-  | Modifier(_) => None
-  };
-
-let modifierOf = entry =>
-  switch (entry) {
-  | Name(_) => None
-  | Modifier(modifier) => Some(modifier)
-  };
-
 let parseNames = texts =>
   texts
   |> Results.map(text => {
@@ -55,14 +43,18 @@ let parseNames = texts =>
 
 let parsePreset = texts => {
   let* entries = Results.map(parseEntry, texts);
-  let replacement =
-    switch (List.filter_map(nameOf, entries)) {
-    | [] => None
-    | names => Some(Names.Set.of_list(names))
-    };
+  let (names, modifiers) =
+    List.partition_map(
+      entry =>
+        switch (entry) {
+        | Name(name) => Either.Left(name)
+        | Modifier(modifier) => Either.Right(modifier)
+        },
+      entries,
+    );
   Ok({
-    replacement,
-    modifiers: List.filter_map(modifierOf, entries),
+    replacement: names == [] ? None : Some(Names.Set.of_list(names)),
+    modifiers,
   });
 };
 
@@ -90,6 +82,12 @@ let modifierName = modifier =>
   | Remove(name) => name
   };
 
+let modifierText = modifier =>
+  switch (modifier) {
+  | Add(name) => "+" ++ name
+  | Remove(name) => "-" ++ name
+  };
+
 let expand = (~known, name) =>
   Glob.isPattern(name)
     ? Names.Set.filter(Glob.matches(name), known)
@@ -105,10 +103,7 @@ let expandAll = (~known, names) =>
 let applyOne = (~known, tools, modifier) =>
   switch (modifier) {
   | Add(name) => Names.Set.union(expand(~known, name), tools)
-  | Remove(name) =>
-    Glob.isPattern(name)
-      ? Names.Set.filter(tool => !Glob.matches(name, tool), tools)
-      : Names.Set.remove(name, tools)
+  | Remove(name) => Names.Set.diff(tools, expand(~known=tools, name))
   };
 
 let apply = (~known, tools, modifiers) =>
@@ -121,6 +116,27 @@ let resolve = (~known, ~base, preset) =>
     preset.modifiers,
   );
 
+let covers = (entries, name) =>
+  Names.Set.exists(entry => Glob.matches(entry, name), entries);
+
+let includes = (~base, modifiers, name) =>
+  List.fold_left(
+    (included, modifier) =>
+      switch (modifier) {
+      | Add(entry) => included || Glob.matches(entry, name)
+      | Remove(entry) => included && !Glob.matches(entry, name)
+      },
+    base,
+    modifiers,
+  );
+
+let selects = (~base, preset, name) =>
+  includes(
+    ~base=covers(Option.value(preset.replacement, ~default=base), name),
+    preset.modifiers,
+    name,
+  );
+
 let plainNames = Names.Set.filter(name => !Glob.isPattern(name));
 
 let referencedNames = preset =>
@@ -129,3 +145,24 @@ let referencedNames = preset =>
     Names.Set.of_list(List.map(modifierName, preset.modifiers)),
   )
   |> plainNames;
+
+let checkKnown = (~known, names) => {
+  let unknown = Names.Set.diff(plainNames(names), known);
+  Names.Set.is_empty(unknown)
+    ? Ok() : Error("Unknown tools: " ++ Names.join(unknown));
+};
+
+let checkModifiers = (~known, modifiers) => {
+  let names = List.map(modifierName, modifiers);
+  let* () = checkKnown(~known, Names.Set.of_list(names));
+  switch (
+    List.find_opt(
+      name =>
+        Glob.isPattern(name) && !Names.Set.exists(Glob.matches(name), known),
+      names,
+    )
+  ) {
+  | Some(pattern) => Error(Printf.sprintf("No tool matches %s", pattern))
+  | None => Ok()
+  };
+};

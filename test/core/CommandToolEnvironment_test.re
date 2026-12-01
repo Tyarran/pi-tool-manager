@@ -33,13 +33,8 @@ describe("CommandTool.Environment.make", () => {
 });
 
 describe("CommandTool.Spec environment", () => {
-  let decode = (~defaults=CommandTool.Spec.defaultEnvironment, text) =>
-    CommandTool.Spec.decode(
-      ~environment=defaults,
-      "tool",
-      "tools.tool",
-      Helpers.json(text),
-    )
+  let decode = (~defaults, text) =>
+    Specs.decode(~environment=defaults, text)
     |> Result.map((spec: CommandTool.Spec.t) => spec.environment);
 
   testAll(

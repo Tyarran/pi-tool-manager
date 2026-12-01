@@ -26,11 +26,15 @@ let selection = (config: Config.t, session, ~known) => {
 let active = (config, session, ~known) =>
   Names.Set.union(selection(config, session, ~known), Proxy.tools);
 
-let allows = (config, session, ~known, name) =>
-  Names.Set.mem(
-    name,
-    active(config, session, ~known=Names.Set.add(name, known)),
-  );
+let allows = (config: Config.t, session, name) => {
+  let base =
+    switch (Option.bind(session.preset, presetOf(config))) {
+    | Some(preset) => Selection.selects(~base=config.baseTools, preset, name)
+    | None => Selection.covers(config.baseTools, name)
+    };
+  Names.Set.mem(name, Proxy.tools)
+  || Selection.includes(~base, session.adjustments, name);
+};
 
 let needsSync = (config, session, ~known, ~active as current) =>
   !
@@ -38,24 +42,6 @@ let needsSync = (config, session, ~known, ~active as current) =>
       Names.Set.inter(active(config, session, ~known), known),
       current,
     );
-
-let checkKnown = (~known, names) => {
-  let unknown = Names.Set.diff(names, known);
-  Names.Set.is_empty(unknown)
-    ? Ok() : Error("Unknown tools: " ++ Names.join(unknown));
-};
-
-let checkPatterns = (~known, names) =>
-  switch (
-    List.find_opt(
-      name =>
-        Glob.isPattern(name) && !Names.Set.exists(Glob.matches(name), known),
-      names,
-    )
-  ) {
-  | Some(pattern) => Error(Printf.sprintf("No tool matches %s", pattern))
-  | None => Ok()
-  };
 
 let switchPreset = (config: Config.t, ~known, name) =>
   switch (presetOf(config, name)) {
@@ -73,7 +59,7 @@ let switchPreset = (config: Config.t, ~known, name) =>
       adjustments: [],
     };
     let* () =
-      checkKnown(
+      Selection.checkKnown(
         ~known,
         Names.Set.union(
           Selection.referencedNames(preset),
@@ -84,13 +70,7 @@ let switchPreset = (config: Config.t, ~known, name) =>
   };
 
 let adjust = (~known, session, modifiers) => {
-  let names = List.map(Selection.modifierName, modifiers);
-  let* () =
-    checkKnown(
-      ~known,
-      Names.Set.of_list(List.filter(name => !Glob.isPattern(name), names)),
-    );
-  let* () = checkPatterns(~known, names);
+  let* () = Selection.checkModifiers(~known, modifiers);
   Ok({
     ...session,
     adjustments: session.adjustments @ modifiers,

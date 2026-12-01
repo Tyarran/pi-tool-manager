@@ -1,17 +1,12 @@
 open Jest;
 open Expect;
 
+let presets = Helpers.names(["review"]);
+
 let policy = text =>
-  switch (
-    Policy.decode(
-      ~presets=["review"],
-      "pi-tool-manager",
-      Helpers.fields(text),
-    )
-  ) {
-  | Ok(policy) => policy
-  | Error(message) => failwith(message)
-  };
+  Helpers.ok(
+    Policy.decode(~presets, "pi-tool-manager", Helpers.fields(text)),
+  );
 
 let noHints = {
   Policy.readOnly: None,
@@ -112,11 +107,7 @@ describe("Policy.decode", () =>
     ],
     ((text, expected)) =>
     expect(
-      Policy.decode(
-        ~presets=["review"],
-        "pi-tool-manager",
-        Helpers.fields(text),
-      )
+      Policy.decode(~presets, "pi-tool-manager", Helpers.fields(text))
       |> Helpers.message,
     )
     |> toEqual(expected)

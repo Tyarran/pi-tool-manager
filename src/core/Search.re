@@ -53,51 +53,53 @@ let stopWords =
     "with",
   ]);
 
-let endsWith = (~suffix, text) => {
-  let length = String.length(text);
-  let suffixLength = String.length(suffix);
-  length >= suffixLength
-  && String.sub(text, length - suffixLength, suffixLength) == suffix;
-};
+let namespaceSeparator = "__";
 
 let dropEnd = (count, text) =>
   String.sub(text, 0, String.length(text) - count);
 
 let singular = term => {
   let length = String.length(term);
-  if (length > 4 && endsWith(~suffix="ies", term)) {
+  if (length > 4 && String.ends_with(~suffix="ies", term)) {
     dropEnd(3, term) ++ "y";
   } else if (length > 4
              && List.exists(
-                  suffix => endsWith(~suffix, term),
+                  suffix => String.ends_with(~suffix, term),
                   ["ches", "shes", "sses", "xes", "zes"],
                 )) {
     dropEnd(2, term);
   } else if (length > 3
-             && endsWith(~suffix="s", term)
-             && !endsWith(~suffix="ss", term)) {
+             && String.ends_with(~suffix="s", term)
+             && !String.ends_with(~suffix="ss", term)) {
     dropEnd(1, term);
   } else {
     term;
   };
 };
 
-let replace = (pattern, replacement, text) =>
-  Js.String.replaceByRe(
-    ~regexp=Js.Re.fromStringWithFlags(pattern, ~flags="gu"),
-    ~replacement,
-    text,
-  );
+let global = pattern => Js.Re.fromStringWithFlags(pattern, ~flags="gu");
 
-let isAsciiWord = word =>
-  Js.Re.test(~str=word, Js.Re.fromString("^[a-z0-9]+$"));
+let camelBoundary = global("([a-z0-9])([A-Z])");
+
+let acronymBoundary = global("([A-Z]+)([A-Z][a-z])");
+
+let separators = global("[^\\p{L}\\p{M}\\p{N}]+");
+
+let nameSeparators = global("[^a-z0-9_$]");
+
+let asciiWord = Js.Re.fromString("^[a-z0-9]+$");
+
+let replace = (regexp, replacement, text) =>
+  Js.String.replaceByRe(~regexp, ~replacement, text);
+
+let isAsciiWord = word => Js.Re.test(~str=word, asciiWord);
 
 let tokenize = text =>
   text
-  |> replace("([a-z0-9])([A-Z])", "$1 $2")
-  |> replace("([A-Z]+)([A-Z][a-z])", "$1 $2")
+  |> replace(camelBoundary, "$1 $2")
+  |> replace(acronymBoundary, "$1 $2")
   |> Js.String.toLowerCase
-  |> replace("[^\\p{L}\\p{M}\\p{N}]+", " ")
+  |> replace(separators, " ")
   |> String.split_on_char(' ')
   |> List.filter(word => word != "" && !Names.Set.mem(word, stopWords))
   |> List.map(word => isAsciiWord(word) ? singular(word) : word);
@@ -167,7 +169,9 @@ let countTerms = words =>
   );
 
 let lastSegment = name =>
-  switch (List.rev(Array.to_list(Js.String.split(~sep="__", name)))) {
+  switch (
+    List.rev(Array.to_list(Js.String.split(~sep=namespaceSeparator, name)))
+  ) {
   | [last, ..._] => last
   | [] => name
   };
@@ -185,11 +189,12 @@ let index = (document: document) => {
 };
 
 let normalizeName = name =>
-  name |> String.trim |> Js.String.toLowerCase |> replace("[^a-z0-9_$]", "_");
+  name |> String.trim |> Js.String.toLowerCase |> replace(nameSeparators, "_");
 
 let isExactName = (~query, name) => {
   let normalized = normalizeName(name);
-  normalized == query || endsWith(~suffix="__" ++ query, normalized);
+  normalized == query
+  || String.ends_with(~suffix=namespaceSeparator ++ query, normalized);
 };
 
 let contains = (term, indexed) =>
@@ -222,7 +227,8 @@ let termWeight = (indexed, ~norm, term) => {
   /. (count +. norm);
 };
 
-let score = (~queryTerms, ~weights, ~average, ~exactQuery, indexed) => {
+let score =
+    (~queryTerms, ~weights, ~totalWeight, ~average, ~exactQuery, indexed) => {
   let norm = k1 *. (1.0 -. b +. b *. float_of_int(indexed.length) /. average);
   let (score, covered) =
     Names.Map.fold(
@@ -236,7 +242,7 @@ let score = (~queryTerms, ~weights, ~average, ~exactQuery, indexed) => {
   let fullNameBonus =
     !Names.Set.is_empty(indexed.localNameTerms)
     && Names.Set.subset(indexed.localNameTerms, queryTerms)
-      ? Names.Map.fold((_, idf, sum) => sum +. idf, weights, 0.0) : 0.0;
+      ? totalWeight : 0.0;
   score == 0.0
     ? None
     : Some({
@@ -274,6 +280,8 @@ let rank = (query, documents, ~limit) => {
          score(
            ~queryTerms,
            ~weights,
+           ~totalWeight=
+             Names.Map.fold((_, idf, sum) => sum +. idf, weights, 0.0),
            ~average=averageLength(indexed),
            ~exactQuery=normalizeName(query),
          ),

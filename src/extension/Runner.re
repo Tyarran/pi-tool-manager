@@ -54,20 +54,21 @@ let display = capture => {
       capture.buffer,
     );
   if (output.truncated) {
-    let log =
+    let file =
       switch (capture.log) {
+      | Saving(file) => Some(file)
+      | Unsaved => None
       | NotStarted =>
-        startLog(capture, CommandTool.Output.window(capture.buffer))
-      | Saving(_)
-      | Unsaved => capture.log
+        Logs.create(
+          ~stream=capture.stream,
+          CommandTool.Output.window(capture.buffer),
+        )
       };
-    switch (log) {
-    | Saving(file) =>
-      Logs.close(file);
-      CommandTool.Output.withNotice(output, ~file=Some(file.path));
-    | NotStarted
-    | Unsaved => CommandTool.Output.withNotice(output, ~file=None)
-    };
+    Option.iter(Logs.close, file);
+    CommandTool.Output.withNotice(
+      output,
+      ~file=Option.map((file: Logs.file) => file.path, file),
+    );
   } else {
     output.text;
   };
@@ -75,13 +76,7 @@ let display = capture => {
 
 let resultOf = (~stdout, ~stderr, outcome) => {
   PiTool.content: [|
-    PiTool.text(
-      CommandTool.Outcome.format(
-        ~stdout=display(stdout),
-        ~stderr=display(stderr),
-        outcome,
-      ),
-    ),
+    PiTool.text(CommandTool.Outcome.format(~stdout, ~stderr, outcome)),
   |],
   isError: CommandTool.Outcome.isError(outcome),
 };
@@ -148,7 +143,9 @@ let supervise = (command, ~program, ~args, ~signal, ~killGraceMs, ~resolve) => {
       finished := true;
       Js.Global.clearTimeout(timeout);
       Node.abort(listeners);
-      resolve(resultOf(~stdout, ~stderr, outcome));
+      resolve(
+        resultOf(~stdout=display(stdout), ~stderr=display(stderr), outcome),
+      );
     };
   Node.onError(child, error =>
     finish(
@@ -174,11 +171,7 @@ let run = (~killGraceMs=defaultKillGraceMs, command, ~signal) =>
   switch (command.argv) {
   | [] =>
     Js.Promise.resolve(
-      resultOf(
-        ~stdout=capture(command.output, "stdout"),
-        ~stderr=capture(command.output, "stderr"),
-        Failed("empty command"),
-      ),
+      resultOf(~stdout="", ~stderr="", Failed("empty command")),
     )
   | [program, ...args] =>
     Js.Promise.make((~resolve, ~reject as _) =>

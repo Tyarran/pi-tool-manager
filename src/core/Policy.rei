@@ -19,10 +19,7 @@ type t = {
   fallback,
 };
 
-let empty: t;
-
 let decode:
-  (~presets: list(string), string, Js.Dict.t(Js.Json.t)) =>
-  result(t, string);
+  (~presets: Names.Set.t, string, Js.Dict.t(Js.Json.t)) => result(t, string);
 
 let decide: (t, ~preset: option(string), ~hints: hints, string) => permission;

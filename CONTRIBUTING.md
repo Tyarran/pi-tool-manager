@@ -64,13 +64,14 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 
 ### Bindings
 
-`Pi`, `PiTool`, `PiTui` and `Node` declare externals and the records they exchange with JavaScript. They contain no logic beyond building the values JavaScript expects.
+`Pi`, `PiTool`, `PiTui` and `Node` declare externals and the records they exchange with JavaScript. They contain no logic beyond building the values JavaScript expects, or decoding JavaScript strings into variants (`Pi.exposureOf`).
 
 ### Extension
 
 | Module | Responsibility |
 |---|---|
 | `State` | The only module-level mutable state: configuration, session, running intents, audit session, log directory |
+| `Tools` | The tools registered in pi, read once per event: names, lookup by name, tools `tool_call` can run |
 | `Guard` | Keeps the active tools in sync, and decides each call: selection, `strictIntent`, policies and confirmation |
 | `Intent` | The `tool_call` executions in progress and their intents |
 | `AuditLog` | Writes the audit events |

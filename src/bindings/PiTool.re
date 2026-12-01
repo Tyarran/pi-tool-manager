@@ -98,18 +98,11 @@ type textContent = {
 
 external fromText: textContent => content = "%identity";
 
-external toText: content => textContent = "%identity";
-
 let text = text =>
   fromText({
     kind: "text",
     text,
   });
-
-let textOf = content => {
-  let content = toText(content);
-  content.kind == "text" ? Some(content.text) : None;
-};
 
 let success = message => {
   content: [|text(message)|],

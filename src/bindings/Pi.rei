@@ -51,17 +51,23 @@ type toolCall = {
 };
 
 type toolResult = {
-  toolName: string,
   toolCallId: string,
   isError: bool,
 };
+
+type exposure =
+  | Direct
+  | ModelOnly
+  | Codemode
+  | Deferred
+  | Hidden;
 
 type block = {
   block: bool,
   reason: string,
 };
 
-let callable: toolInfo => bool;
+let exposureOf: toolInfo => option(exposure);
 
 let sessionId: sessionManager => string;
 

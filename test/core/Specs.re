@@ -1,16 +1,13 @@
-let decode = (~name="tool", text) =>
+let decode =
+    (~environment=CommandTool.Spec.defaultEnvironment, ~name="tool", text) =>
   CommandTool.Spec.decode(
-    ~environment=CommandTool.Spec.defaultEnvironment,
+    ~environment,
     name,
     "tools." ++ name,
     Helpers.json(text),
   );
 
-let make = text =>
-  switch (decode(text)) {
-  | Ok(spec) => spec
-  | Error(message) => failwith(message)
-  };
+let make = text => Helpers.ok(decode(text));
 
 let jj =
   make(

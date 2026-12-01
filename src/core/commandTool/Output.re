@@ -46,7 +46,14 @@ let keepTail = (~maxLines, ~maxBytes, ~totalLines, text) => {
   };
 };
 
-let newlines = text => Array.length(Js.String.split(~sep="\n", text)) - 1;
+let newlines = text => {
+  let rec count = (start, total) =>
+    switch (Js.String.indexOf(~search="\n", ~start, text)) {
+    | (-1) => total
+    | index => count(index + 1, total + 1)
+    };
+  count(0, 0);
+};
 
 let tail = (~maxLines, ~maxBytes, text) =>
   keepTail(~maxLines, ~maxBytes, ~totalLines=newlines(text) + 1, text);

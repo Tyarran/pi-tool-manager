@@ -3,7 +3,7 @@ let shellProgram = "/bin/sh";
 let expandHome = (~home, text) =>
   if (text == "~") {
     home;
-  } else if (String.length(text) >= 2 && String.sub(text, 0, 2) == "~/") {
+  } else if (String.starts_with(~prefix="~/", text)) {
     home ++ String.sub(text, 1, String.length(text) - 1);
   } else {
     text;
@@ -85,3 +85,15 @@ let env = (spec: Spec.t, values, ~home) =>
 
 let workingDirectory = (spec: Spec.t, ~home) =>
   Option.map(expandHome(~home), spec.cwd);
+
+type invocation = {
+  argv: list(string),
+  env: list((string, string)),
+  cwd: option(string),
+};
+
+let invocation = (spec: Spec.t, values, ~home, ~parent) => {
+  argv: argv(spec, values, ~home),
+  env: Environment.make(spec.environment, ~parent, env(spec, values, ~home)),
+  cwd: workingDirectory(spec, ~home),
+};

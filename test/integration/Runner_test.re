@@ -53,7 +53,33 @@ let alive = pid =>
   | exception _ => false
   };
 
+let pollInterval = 50;
+
+let rec waitUntilDead = (pid, ~remainingMs) =>
+  if (!alive(pid) || remainingMs <= 0) {
+    Js.Promise.resolve(alive(pid));
+  } else {
+    sleep(pollInterval)
+    |> Js.Promise.then_(_ =>
+         waitUntilDead(pid, ~remainingMs=remainingMs - pollInterval)
+       );
+  };
+
 describe("Runner", () => {
+  afterAll(() =>
+    Option.iter(
+      directory =>
+        Node.remove(
+          directory,
+          {
+            recursive: true,
+            force: true,
+          },
+        ),
+      State.logDirectory(),
+    )
+  );
+
   testPromise("keeps the tail of a large output and saves it privately", () =>
     run(command(~maxLines=2, ~maxBytes=1000, ["seq", "1", "200000"]))
     |> Js.Promise.then_(text => {
@@ -107,9 +133,9 @@ describe("Runner", () => {
     )
     |> Js.Promise.then_(text => {
          let pid = int_of_string(capture("stdout:\\n(\\d+)", text));
-         sleep(600)
-         |> Js.Promise.then_(_ =>
-              Js.Promise.resolve(expect(alive(pid)) |> toEqual(false))
+         waitUntilDead(pid, ~remainingMs=600)
+         |> Js.Promise.then_(stillAlive =>
+              Js.Promise.resolve(expect(stillAlive) |> toEqual(false))
             );
        })
   );

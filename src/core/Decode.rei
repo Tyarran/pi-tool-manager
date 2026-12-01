@@ -2,6 +2,12 @@ type t('a) = (string, Js.Json.t) => result('a, string);
 
 let fail: (string, string) => result('a, string);
 
+let checkKnown:
+  (~known: Names.Set.t, ~what: string, string, list(string)) =>
+  result(unit, string);
+
+let exceptionMessage: exn => string;
+
 let string: t(string);
 
 let bool: t(bool);

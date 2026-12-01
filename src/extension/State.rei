@@ -4,8 +4,8 @@ type t =
   | Active(Config.t, Session.t);
 
 type auditSession = {
-  cwd: string,
   id: string,
+  path: string,
 };
 
 type audit = {

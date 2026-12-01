@@ -38,7 +38,8 @@ let callParameters =
 
 let findParameters =
   Js.Json.parseExn(
-    {|{
+    Printf.sprintf(
+      {|{
   "type": "object",
   "properties": {
     "query": {
@@ -48,26 +49,43 @@ let findParameters =
     "limit": {
       "type": "integer",
       "minimum": 1,
-      "maximum": 25,
-      "description": "Maximum number of tools to return. Defaults to 8, at most 25."
+      "maximum": %d,
+      "description": "Maximum number of tools to return. Defaults to %d, at most %d."
     }
   },
   "required": ["query"],
   "additionalProperties": false
 }|},
+      maxFindLimit,
+      defaultFindLimit,
+      maxFindLimit,
+    ),
   );
 
-let checkCall = (~selection, ~tool, ~intent) =>
-  if (String.trim(intent) == "") {
+let checkCall = (~selection, ~notCallable, ~tool, ~intent) => {
+  let callable = Names.Set.diff(selection, notCallable);
+  if (Names.Set.mem(tool, Names.Set.inter(selection, notCallable))) {
+    Error(
+      Printf.sprintf(
+        "%s cannot be called through %s: call it directly",
+        tool,
+        toolCall,
+      ),
+    );
+  } else if (String.trim(intent) == "") {
     Error("intent must explain why the tool is called");
-  } else if (!Names.Set.mem(tool, selection)) {
+  } else if (!Names.Set.mem(tool, callable)) {
     Error(
       Printf.sprintf(
         "Tool \"%s\" is not available. Available tools: %s",
         tool,
-        Names.join(selection),
+        Names.join(callable),
       ),
     );
   } else {
     Ok();
   };
+};
+
+let checkFind = (~query) =>
+  String.trim(query) == "" ? Error("query must not be empty") : Ok();

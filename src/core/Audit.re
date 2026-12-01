@@ -64,6 +64,15 @@ let reason = decision =>
 
 let object_ = fields => Js.Json.object_(Js.Dict.fromList(fields));
 
+let outcomeFields = outcome =>
+  switch (outcome) {
+  | Finished({ durationMs, isError }) => [
+      ("durationMs", Js.Json.number(durationMs)),
+      ("status", text(isError ? "error" : "success")),
+    ]
+  | NotRun => [("durationMs", Js.Json.null), ("status", Js.Json.null)]
+  };
+
 let callEvent = (config: config, ~timestamp, ~sessionId, call: call, outcome) =>
   object_(
     [
@@ -77,21 +86,8 @@ let callEvent = (config: config, ~timestamp, ~sessionId, call: call, outcome) =>
       ("preset", optionalText(call.preset)),
       ("decision", text(decisionName(call.decision))),
       ("reason", optionalText(reason(call.decision))),
-      (
-        "durationMs",
-        switch (outcome) {
-        | Finished({ durationMs, _ }) => Js.Json.number(durationMs)
-        | NotRun => Js.Json.null
-        },
-      ),
-      (
-        "status",
-        switch (outcome) {
-        | Finished({ isError, _ }) => text(isError ? "error" : "success")
-        | NotRun => Js.Json.null
-        },
-      ),
     ]
+    @ outcomeFields(outcome)
     @ (config.arguments ? [("arguments", call.arguments)] : []),
   );
 
@@ -101,6 +97,11 @@ let selectionEvent = (~timestamp, ~sessionId, ~preset, ~adjustments, tools) =>
     ("sessionId", text(sessionId)),
     ("type", text("selection")),
     ("preset", optionalText(preset)),
-    ("adjustments", Js.Json.stringArray(Array.of_list(adjustments))),
+    (
+      "adjustments",
+      Js.Json.stringArray(
+        Array.of_list(List.map(Selection.modifierText, adjustments)),
+      ),
+    ),
     ("tools", Js.Json.stringArray(Array.of_list(tools))),
   ]);

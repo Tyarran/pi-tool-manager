@@ -2,23 +2,13 @@ open Jest;
 open Expect;
 
 let config =
-  switch (
-    Config.decode(
-      Some(
-        Helpers.json(
-          {|{
-            "baseTools": ["read", "edit", "bash"],
-            "defaultPreset": "no-bash",
-            "presets": {"no-bash": ["-bash"], "read-only": ["-edit", "-bash"], "ghost": ["+ghost"]}
-          }|},
-        ),
-      ),
-    )
-  ) {
-  | Ok(Some(config)) => config
-  | Ok(None)
-  | Error(_) => failwith("invalid test configuration")
-  };
+  Helpers.config(
+    {|{
+      "baseTools": ["read", "edit", "bash"],
+      "defaultPreset": "no-bash",
+      "presets": {"no-bash": ["-bash"], "read-only": ["-edit", "-bash"], "ghost": ["+ghost"]}
+    }|},
+  );
 
 let known = Helpers.names(["read", "edit", "bash", "grep"]);
 
@@ -62,10 +52,47 @@ describe("Session", () => {
     "allows only active tools",
     [("edit", true), ("tool_call", true), ("bash", false)],
     ((name, expected)) =>
-    expect(
-      Session.allows(config, session(Some("no-bash"), []), ~known, name),
-    )
+    expect(Session.allows(config, session(Some("no-bash"), []), name))
     |> toBe(expected)
+  );
+
+  let patterns =
+    Helpers.config(
+      {|{
+        "baseTools": ["read", "mcp__docs__*"],
+        "presets": {
+          "docs": ["mcp__*", "-mcp__docs__delete_*", "+edit"],
+          "plain": ["-read"]
+        }
+      }|},
+    );
+
+  testAll(
+    "allows exactly the tools the selection would contain",
+    [
+      (None, [], "mcp__docs__search"),
+      (None, [], "mcp__jira__search"),
+      (Some("docs"), [], "mcp__jira__search"),
+      (Some("docs"), [], "mcp__docs__delete_page"),
+      (
+        Some("docs"),
+        [Selection.Add("mcp__docs__delete_page")],
+        "mcp__docs__delete_page",
+      ),
+      (Some("docs"), [], "edit"),
+      (Some("plain"), [], "read"),
+      (Some("plain"), [Selection.Remove("mcp__*")], "mcp__docs__search"),
+      (None, [Selection.Add("b*")], "bash"),
+      (None, [], "tool_find"),
+    ],
+    ((preset, adjustments, name)) => {
+      let current = session(preset, adjustments);
+      let known = Names.Set.add(name, known);
+      expect(Session.allows(patterns, current, name))
+      |> toBe(
+           Names.Set.mem(name, Session.active(patterns, current, ~known)),
+         );
+    },
   );
 
   testAll(
@@ -128,9 +155,7 @@ describe("Session", () => {
   test("accepts patterns that match known tools", () =>
     expect(
       Session.adjust(~known, session(None, []), [Add("gr*")])
-      |> Result.map(session =>
-           Names.Set.elements(Session.selection(config, session, ~known))
-         ),
+      |> Result.map(selection),
     )
     |> toEqual(Ok(["bash", "edit", "grep", "read"]))
   );
@@ -144,23 +169,9 @@ describe("Session", () => {
   );
 
   test("allows a tool matched by a pattern before it is known", () => {
-    let config =
-      switch (
-        Config.decode(
-          Some(Helpers.json({|{"baseTools": ["read", "mcp__docs__*"]}|})),
-        )
-      ) {
-      | Ok(Some(config)) => config
-      | Ok(None)
-      | Error(_) => failwith("invalid test configuration")
-      };
+    let config = Helpers.config({|{"baseTools": ["read", "mcp__docs__*"]}|});
     expect(
-      Session.allows(
-        config,
-        Session.start(config),
-        ~known,
-        "mcp__docs__search",
-      ),
+      Session.allows(config, Session.start(config), "mcp__docs__search"),
     )
     |> toBe(true);
   });

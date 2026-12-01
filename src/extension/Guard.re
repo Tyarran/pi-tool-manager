@@ -1,16 +1,8 @@
-let knownTools = pi =>
-  Pi.allTools(pi)
-  |> Array.to_list
-  |> List.map((tool: Pi.toolInfo) => tool.name)
-  |> Names.Set.of_list;
-
-let apply = (pi, config, session) =>
+let apply = (pi, config, session, ~known) =>
   Pi.setActiveTools(
     pi,
     Array.of_list(
-      Names.Set.elements(
-        Session.active(config, session, ~known=knownTools(pi)),
-      ),
+      Names.Set.elements(Session.active(config, session, ~known)),
     ),
   );
 
@@ -19,16 +11,11 @@ let activeTools = pi =>
 
 let sync = pi =>
   switch (State.get()) {
-  | Active(config, session)
-      when
-        Session.needsSync(
-          config,
-          session,
-          ~known=knownTools(pi),
-          ~active=activeTools(pi),
-        ) =>
-    apply(pi, config, session)
-  | Active(_)
+  | Active(config, session) =>
+    let known = Tools.names(Tools.all(pi));
+    if (Session.needsSync(config, session, ~known, ~active=activeTools(pi))) {
+      apply(pi, config, session, ~known);
+    };
   | NotConfigured
   | Invalid(_) => ()
   };
@@ -38,22 +25,14 @@ type decision =
   | Blocked(string)
   | Confirm;
 
-let toolInfo = (pi, name) =>
-  Pi.allTools(pi)
-  |> Array.to_list
-  |> List.find_opt((tool: Pi.toolInfo) => tool.name == name);
-
-let callable = (pi, name) =>
-  Option.fold(~none=true, ~some=Pi.callable, toolInfo(pi, name));
-
 let noHints = {
   Policy.readOnly: None,
   destructive: None,
   openWorld: None,
 };
 
-let hints = (pi, name) =>
-  switch (Option.bind(toolInfo(pi, name), tool => tool.annotations)) {
+let hintsOf = (tool: option(Pi.toolInfo)) =>
+  switch (Option.bind(tool, tool => tool.annotations)) {
   | Some(annotations) => {
       Policy.readOnly: annotations.readOnlyHint,
       destructive: annotations.destructiveHint,
@@ -62,9 +41,9 @@ let hints = (pi, name) =>
   | None => noHints
   };
 
-let bypassesIntent = (pi, call: Pi.toolCall) =>
+let bypassesIntent = (tool, call: Pi.toolCall) =>
   !Names.Set.mem(call.toolName, Proxy.tools)
-  && callable(pi, call.toolName)
+  && Option.fold(~none=true, ~some=Tools.callable, tool)
   && !Option.fold(~none=false, ~some=Intent.isRunning, call.parentToolCallId);
 
 let block = reason =>
@@ -73,15 +52,8 @@ let block = reason =>
     reason,
   });
 
-let permission = (pi, config: Config.t, session: Session.t, name) =>
-  switch (
-    Policy.decide(
-      config.policy,
-      ~preset=session.preset,
-      ~hints=hints(pi, name),
-      name,
-    )
-  ) {
+let permission = (config: Config.t, session: Session.t, ~hints, name) =>
+  switch (Policy.decide(config.policy, ~preset=session.preset, ~hints, name)) {
   | Allow => Allowed
   | Ask => Confirm
   | Deny => Blocked(Catalog.denied(name))
@@ -90,31 +62,17 @@ let permission = (pi, config: Config.t, session: Session.t, name) =>
 let decide = (pi, call: Pi.toolCall) =>
   switch (State.get()) {
   | Active(config, session)
-      when
-        !
-          Session.allows(
-            config,
-            session,
-            ~known=knownTools(pi),
-            call.toolName,
-          ) =>
+      when !Session.allows(config, session, call.toolName) =>
     Blocked(Catalog.blocked(call.toolName))
-  | Active(config, _) when config.strictIntent && bypassesIntent(pi, call) =>
-    Blocked(Catalog.intentRequired(call.toolName))
   | Active(config, session) when !Names.Set.mem(call.toolName, Proxy.tools) =>
-    permission(pi, config, session, call.toolName)
+    let tool = Tools.find(Tools.all(pi), call.toolName);
+    config.strictIntent && bypassesIntent(tool, call)
+      ? Blocked(Catalog.intentRequired(call.toolName))
+      : permission(config, session, ~hints=hintsOf(tool), call.toolName);
   | Active(_)
   | NotConfigured
   | Invalid(_) => Allowed
   };
-
-let maxArgumentsLength = 500;
-
-let summarize = json => {
-  let text = Js.Json.stringify(json);
-  String.length(text) > maxArgumentsLength
-    ? String.sub(text, 0, maxArgumentsLength) ++ "…" : text;
-};
 
 let confirm = (call: Pi.toolCall, context: Pi.context) =>
   if (context.hasUI) {
@@ -123,7 +81,7 @@ let confirm = (call: Pi.toolCall, context: Pi.context) =>
       Catalog.confirmTitle(call.toolName),
       Catalog.confirmMessage(
         ~intent=Option.bind(call.parentToolCallId, Intent.of_),
-        ~arguments=summarize(call.input),
+        ~arguments=call.input,
       ),
     )
     |> Js.Promise.then_(approved =>

@@ -19,32 +19,30 @@ type t = {
   fallback,
 };
 
-let empty = {
-  rules: Names.Map.empty,
-  presets: Names.Map.empty,
-  fallback: Always(Allow),
-};
-
 let ( let* ) = Result.bind;
+
+let permissionOf = text =>
+  switch (text) {
+  | "allow" => Some(Allow)
+  | "ask" => Some(Ask)
+  | "deny" => Some(Deny)
+  | _ => None
+  };
 
 let decodePermission = (path, json) => {
   let* text = Decode.string(path, json);
-  switch (text) {
-  | "allow" => Ok(Allow)
-  | "ask" => Ok(Ask)
-  | "deny" => Ok(Deny)
-  | _ => Decode.fail(path, "must be one of \"allow\", \"ask\", \"deny\"")
+  switch (permissionOf(text)) {
+  | Some(permission) => Ok(permission)
+  | None => Decode.fail(path, "must be one of \"allow\", \"ask\", \"deny\"")
   };
 };
 
 let decodeFallback = (path, json) => {
   let* text = Decode.string(path, json);
-  switch (text) {
-  | "allow" => Ok(Always(Allow))
-  | "ask" => Ok(Always(Ask))
-  | "deny" => Ok(Always(Deny))
-  | "annotations" => Ok(FromAnnotations)
-  | _ =>
+  switch (text, permissionOf(text)) {
+  | (_, Some(permission)) => Ok(Always(permission))
+  | ("annotations", None) => Ok(FromAnnotations)
+  | (_, None) =>
     Decode.fail(
       path,
       "must be one of \"allow\", \"ask\", \"deny\", \"annotations\"",
@@ -53,19 +51,6 @@ let decodeFallback = (path, json) => {
 };
 
 let decodeRules = Decode.dict(_ => decodePermission);
-
-let checkPresets = (path, ~presets, policies) =>
-  switch (
-    Names.Map.bindings(policies)
-    |> List.find_opt(((name, _)) => !List.mem(name, presets))
-  ) {
-  | Some((name, _)) =>
-    Decode.fail(
-      path ++ ".presetPolicies",
-      Printf.sprintf("names an unknown preset \"%s\"", name),
-    )
-  | None => Ok()
-  };
 
 let decode = (~presets, path, fields) => {
   let* rules =
@@ -84,7 +69,13 @@ let decode = (~presets, path, fields) => {
       path,
       fields,
     );
-  let* () = checkPresets(path, ~presets, presetRules);
+  let* () =
+    Decode.checkKnown(
+      ~known=presets,
+      ~what="preset",
+      path ++ ".presetPolicies",
+      Names.Set.elements(Names.keys(presetRules)),
+    );
   let* fallback =
     Decode.fieldOr(
       decodeFallback,
@@ -107,8 +98,6 @@ let severity = permission =>
   | Deny => 2
   };
 
-let stricter = (a, b) => severity(a) >= severity(b) ? a : b;
-
 let fromHints = hints => {
   let readOnly = Option.value(hints.readOnly, ~default=false);
   let destructive = Option.value(hints.destructive, ~default=true);
@@ -130,36 +119,38 @@ let rulesFor = (policy, ~preset) =>
   | None => policy.rules
   };
 
+let rank = ((pattern, permission)) => (
+  String.length(pattern),
+  severity(permission),
+);
+
 let matching = (rules, name) =>
   Names.Map.bindings(rules)
   |> List.filter(((pattern, _)) =>
        Glob.isPattern(pattern) && Glob.matches(pattern, name)
      )
   |> List.fold_left(
-       (best, (pattern, permission)) =>
+       (best, candidate) =>
          switch (best) {
-         | Some((bestPattern, bestPermission))
-             when String.length(bestPattern) > String.length(pattern) =>
-           Some((bestPattern, bestPermission))
-         | Some((bestPattern, bestPermission))
-             when String.length(bestPattern) == String.length(pattern) =>
-           Some((bestPattern, stricter(bestPermission, permission)))
+         | Some(current) when compare(rank(current), rank(candidate)) >= 0 => best
          | Some(_)
-         | None => Some((pattern, permission))
+         | None => Some(candidate)
          },
        None,
      )
   |> Option.map(snd);
 
+let fallback = (policy, ~hints) =>
+  switch (policy.fallback) {
+  | Always(permission) => permission
+  | FromAnnotations => fromHints(hints)
+  };
+
 let decide = (policy, ~preset, ~hints, name) => {
   let rules = rulesFor(policy, ~preset);
-  switch (Names.Map.find_opt(name, rules), matching(rules, name)) {
-  | (Some(permission), _)
-  | (None, Some(permission)) => permission
-  | (None, None) =>
-    switch (policy.fallback) {
-    | Always(permission) => permission
-    | FromAnnotations => fromHints(hints)
-    }
+  switch (Names.Map.find_opt(name, rules)) {
+  | Some(permission) => permission
+  | None =>
+    Option.value(matching(rules, name), ~default=fallback(policy, ~hints))
   };
 };

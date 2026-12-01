@@ -80,8 +80,6 @@ let define:
 
 let text: string => content;
 
-let textOf: content => option(string);
-
 let success: string => result;
 
 let failure: string => result;

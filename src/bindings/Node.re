@@ -45,7 +45,7 @@ external onError: (childProcess, [@mel.as "error"] _, Js.Exn.t => unit) => unit 
 
 [@mel.scope "process"] external env: Js.Dict.t(string) = "env";
 
-let environment = () => Js.Dict.fromArray(Js.Dict.entries(env));
+let environment = () => Array.to_list(Js.Dict.entries(env));
 
 [@mel.get] external aborted: abortSignal => bool = "aborted";
 

@@ -15,8 +15,6 @@ let foundTools: list(found) => string;
 
 let expectedParameters: (~name: string, Js.Json.t) => string;
 
-let callDirectly: string => string;
-
 let intentRequired: string => string;
 
 let denied: string => string;
@@ -27,8 +25,17 @@ let confirmationUnavailable: string => string;
 
 let confirmTitle: string => string;
 
-let confirmMessage: (~intent: option(string), ~arguments: string) => string;
+let summary: (~maxLength: int, Js.Json.t) => string;
+
+let confirmMessage:
+  (~intent: option(string), ~arguments: Js.Json.t) => string;
 
 let auditFailed: string => string;
+
+let notConfigured: string;
+
+let invalidConfiguration: string => string;
+
+let activeTools: Names.Set.t => string;
 
 let blocked: string => string;

@@ -65,24 +65,18 @@ let defaultOutput = {
 
 let ( let* ) = Result.bind;
 
-let placeholder = Token.placeholder;
-
 let strings = Decode.list(Decode.string);
 
-let patternFlags = "u";
-
-let regexError = error =>
-  Option.bind(Js.Exn.asJsExn(error), Js.Exn.message)
-  |> Option.value(~default="unknown error");
+let patternRegex = pattern => Js.Re.fromStringWithFlags(pattern, ~flags="u");
 
 let decodePattern = (path, json) => {
   let* pattern = Decode.string(path, json);
-  switch (Js.Re.fromStringWithFlags(pattern, ~flags=patternFlags)) {
+  switch (patternRegex(pattern)) {
   | _ => Ok(pattern)
   | exception error =>
     Decode.fail(
       path,
-      "must be a valid regular expression: " ++ regexError(error),
+      "must be a valid regular expression: " ++ Decode.exceptionMessage(error),
     )
   };
 };
@@ -170,27 +164,15 @@ let decodeParam = (_name, path, json) => {
   });
 };
 
-let hasBrace = text =>
-  String.contains(text, '{') || String.contains(text, '}');
-
-let placeholderName = text => {
-  let length = String.length(text);
-  length > 2 && text.[0] == '{' && text.[length - 1] == '}'
-    ? Some(String.sub(text, 1, length - 2)) : None;
-};
-
 let decodeToken = (path, json) => {
   let* text = Decode.string(path, json);
-  switch (placeholderName(text)) {
-  | Some(name) when !hasBrace(name) => Ok(Placeholder(name))
-  | Some(_)
+  switch (Token.parse(text)) {
+  | Some(token) => Ok(token)
   | None =>
-    hasBrace(text)
-      ? Decode.fail(
-          path,
-          "placeholders must be standalone tokens such as \"{name}\"",
-        )
-      : Ok(Literal(text))
+    Decode.fail(
+      path,
+      "placeholders must be standalone tokens such as \"{name}\"",
+    )
   };
 };
 
@@ -221,13 +203,13 @@ let decodeShell = (~declared, path, json) => {
   };
 };
 
-let tokenPlaceholder = Token.placeholderName;
+let placeholders = tokens =>
+  Names.Set.of_list(List.filter_map(Token.placeholderName, tokens));
 
 let commandPlaceholders = command =>
   switch (command) {
   | Argv(tokens)
-  | Shell(tokens) =>
-    Names.Set.of_list(List.filter_map(tokenPlaceholder, tokens))
+  | Shell(tokens) => placeholders(tokens)
   };
 
 let conditionNames = parameters =>
@@ -248,15 +230,7 @@ let checkReferences = (path, command, env, parameters) => {
   let used =
     Names.Set.union(
       commandPlaceholders(command),
-      Names.Map.fold(
-        (_, token, used) =>
-          switch (tokenPlaceholder(token)) {
-          | Some(name) => Names.Set.add(name, used)
-          | None => used
-          },
-        env,
-        Names.Set.empty,
-      ),
+      placeholders(List.map(snd, Names.Map.bindings(env))),
     );
   switch (
     Names.Set.min_elt_opt(Names.Set.diff(used, declared)),

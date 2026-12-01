@@ -4,8 +4,8 @@ type t =
   | Active(Config.t, Session.t);
 
 type auditSession = {
-  cwd: string,
   id: string,
+  path: string,
 };
 
 type audit = {
@@ -60,13 +60,6 @@ let selection = (~known) =>
 let unavailableReason = state =>
   switch (state) {
   | Active(_) => None
-  | NotConfigured => Some(Config.key ++ " is not configured")
-  | Invalid(message) =>
-    Some(
-      Printf.sprintf(
-        "%s is disabled, fix its configuration: %s",
-        Config.key,
-        message,
-      ),
-    )
+  | NotConfigured => Some(Catalog.notConfigured)
+  | Invalid(message) => Some(Catalog.invalidConfiguration(message))
   };

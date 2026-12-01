@@ -3,16 +3,16 @@ let ( let* ) = Result.bind;
 let update = (pi, context: Pi.context, change) =>
   switch (State.get()) {
   | Active(config, session) =>
-    switch (change(config, session)) {
+    let known = Tools.names(Tools.all(pi));
+    switch (change(config, session, ~known)) {
     | Ok(session) =>
       State.set(Active(config, session));
-      Guard.apply(pi, config, session);
-      let tools =
-        Session.selection(config, session, ~known=Guard.knownTools(pi));
+      Guard.apply(pi, config, session, ~known);
+      let tools = Session.selection(config, session, ~known);
       AuditLog.selectionChanged(context, tools);
-      Pi.notify(context.ui, "Active tools: " ++ Names.join(tools), `info);
+      Pi.notify(context.ui, Catalog.activeTools(tools), `info);
     | Error(message) => Pi.notify(context.ui, message, `error)
-    }
+    };
   | (NotConfigured | Invalid(_)) as state =>
     Option.iter(
       message => Pi.notify(context.ui, message, `error),
@@ -24,13 +24,13 @@ let switchPreset = (pi, text, context) =>
   update(
     pi,
     context,
-    (config, _session) => {
+    (config, _session, ~known) => {
       let* name =
         CommandParser.presetName(
           ~available=Config.presetNames(config),
           text,
         );
-      Session.switchPreset(config, ~known=Guard.knownTools(pi), name);
+      Session.switchPreset(config, ~known, name);
     },
   );
 
@@ -38,9 +38,9 @@ let adjust = (pi, text, context) =>
   update(
     pi,
     context,
-    (_config, session) => {
+    (_config, session, ~known) => {
       let* modifiers = CommandParser.adjustments(text);
-      Session.adjust(~known=Guard.knownTools(pi), session, modifiers);
+      Session.adjust(~known, session, modifiers);
     },
   );
 
