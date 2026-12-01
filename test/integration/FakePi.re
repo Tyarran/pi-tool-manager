@@ -29,6 +29,8 @@ type ui = {
   confirm: (string, string) => Js.Promise.t(bool),
 };
 
+type sessionManager = {getSessionId: unit => string};
+
 type toolContext = {
   cwd: string,
   executeTool:
@@ -51,6 +53,10 @@ type renderedText = {text: string};
 external toPi: api => Pi.api = "%identity";
 
 external toUi: ui => Pi.ui = "%identity";
+
+external toSessionManager: sessionManager => Pi.sessionManager = "%identity";
+
+external toolResultEvent: Pi.toolResult => Js.Json.t = "%identity";
 
 external toToolContext: toolContext => PiTool.context = "%identity";
 
@@ -182,6 +188,7 @@ let context = fake => {
       },
     }),
   hasUI: Option.is_some(fake.answer),
+  sessionManager: toSessionManager({ getSessionId: () => "session-1" }),
 };
 
 let emit = (fake, event, payload) =>
@@ -273,13 +280,24 @@ and executeNested = (fake, ~parent, name, args) => {
            Js.Nullable.null,
            toolContext(fake, ~parent=id),
          )
-         |> Js.Promise.then_((result: PiTool.result) =>
+         |> Js.Promise.then_((result: PiTool.result) => {
+              ignore(
+                emit(
+                  fake,
+                  "tool_result",
+                  toolResultEvent({
+                    toolName: name,
+                    toolCallId: id,
+                    isError: result.isError,
+                  }),
+                ),
+              );
               Js.Promise.resolve({
                 PiTool.result,
                 isError: result.isError,
                 durationMs: Some(1.0),
-              })
-            )
+              });
+            })
        }
      );
 };

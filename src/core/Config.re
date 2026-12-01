@@ -5,6 +5,7 @@ type t = {
   tools: list(CommandTool.Spec.t),
   strictIntent: bool,
   policy: Policy.t,
+  audit: option(Audit.config),
 };
 
 let key = "pi-tool-manager";
@@ -67,6 +68,7 @@ let decodeConfig = (path, json) => {
       path,
       fields,
     );
+  let* audit = Audit.decode(path, fields);
   Ok({
     baseTools,
     defaultPreset,
@@ -74,6 +76,7 @@ let decodeConfig = (path, json) => {
     tools: List.map(snd, Names.Map.bindings(tools)),
     strictIntent,
     policy,
+    audit,
   });
 };
 

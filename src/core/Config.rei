@@ -5,6 +5,7 @@ type t = {
   tools: list(CommandTool.Spec.t),
   strictIntent: bool,
   policy: Policy.t,
+  audit: option(Audit.config),
 };
 
 let key: string;

@@ -2,10 +2,13 @@ type api;
 
 type ui;
 
+type sessionManager;
+
 type context = {
   cwd: string,
   ui,
   hasUI: bool,
+  sessionManager,
 };
 
 type level = [
@@ -47,6 +50,12 @@ type toolCall = {
   input: Js.Json.t,
 };
 
+type toolResult = {
+  toolName: string,
+  toolCallId: string,
+  isError: bool,
+};
+
 type block = {
   block: bool,
   reason: string,
@@ -59,6 +68,13 @@ let callable = (tool: toolInfo) =>
   | Some(_)
   | None => true
   };
+
+[@mel.send] external sessionId: sessionManager => string = "getSessionId";
+
+[@mel.send]
+external onToolResult:
+  (api, [@mel.as "tool_result"] _, (toolResult, context) => unit) => unit =
+  "on";
 
 [@mel.send]
 external confirm: (ui, string, string) => Js.Promise.t(bool) = "confirm";

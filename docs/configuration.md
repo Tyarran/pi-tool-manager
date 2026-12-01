@@ -24,6 +24,7 @@ The extension reads the `pi-tool-manager` key from pi's settings: `~/.pi/agent/s
 | `defaultPreset` | string | Preset applied at session start. Without it, the base list is used. |
 | `tools` | object | [Command-line tools](command-tools.md) to register. |
 | `policies` / `presetPolicies` / `defaultPolicy` | object / object / string | Confirm or deny selected tools. See [Policies](#policies). |
+| `audit` | object | Write an [audit log](how-it-works.md#audit-log) of the tool calls. |
 | `strictIntent` | boolean | Require every call to a selected tool to go through `tool_call`. See [strictIntent](how-it-works.md#strictintent). |
 | `inheritEnv` / `allowedEnv` | boolean / string[] | Default [environment](command-tools.md#tool-definition) of the command-line tools. |
 

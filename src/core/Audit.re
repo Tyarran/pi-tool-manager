@@ -1,0 +1,106 @@
+type config = {
+  file: string,
+  arguments: bool,
+};
+
+type decision =
+  | Allowed
+  | Approved
+  | Blocked(string);
+
+type call = {
+  tool: string,
+  toolCallId: string,
+  parentToolCallId: option(string),
+  intent: option(string),
+  preset: option(string),
+  arguments: Js.Json.t,
+  decision,
+};
+
+type outcome =
+  | NotRun
+  | Finished({
+      durationMs: float,
+      isError: bool,
+    });
+
+let ( let* ) = Result.bind;
+
+let decodeConfig = (path, json) => {
+  let* fields = Decode.object_(path, json);
+  let* file = Decode.field(Decode.string, "file", path, fields);
+  let* arguments =
+    Decode.fieldOr(Decode.bool, "arguments", ~default=false, path, fields);
+  String.trim(file) == ""
+    ? Decode.fail(path ++ ".file", "must not be empty")
+    : Ok({
+        file,
+        arguments,
+      });
+};
+
+let decode = (path, fields) =>
+  Decode.optionalField(decodeConfig, "audit", path, fields);
+
+let text = Js.Json.string;
+
+let optionalText = value =>
+  Option.fold(~none=Js.Json.null, ~some=text, value);
+
+let decisionName = decision =>
+  switch (decision) {
+  | Allowed => "allowed"
+  | Approved => "approved"
+  | Blocked(_) => "blocked"
+  };
+
+let reason = decision =>
+  switch (decision) {
+  | Blocked(reason) => Some(reason)
+  | Allowed
+  | Approved => None
+  };
+
+let object_ = fields => Js.Json.object_(Js.Dict.fromList(fields));
+
+let callEvent = (config: config, ~timestamp, ~sessionId, call: call, outcome) =>
+  object_(
+    [
+      ("timestamp", text(timestamp)),
+      ("sessionId", text(sessionId)),
+      ("type", text("tool_call")),
+      ("tool", text(call.tool)),
+      ("toolCallId", text(call.toolCallId)),
+      ("parentToolCallId", optionalText(call.parentToolCallId)),
+      ("intent", optionalText(call.intent)),
+      ("preset", optionalText(call.preset)),
+      ("decision", text(decisionName(call.decision))),
+      ("reason", optionalText(reason(call.decision))),
+      (
+        "durationMs",
+        switch (outcome) {
+        | Finished({ durationMs, _ }) => Js.Json.number(durationMs)
+        | NotRun => Js.Json.null
+        },
+      ),
+      (
+        "status",
+        switch (outcome) {
+        | Finished({ isError, _ }) => text(isError ? "error" : "success")
+        | NotRun => Js.Json.null
+        },
+      ),
+    ]
+    @ (config.arguments ? [("arguments", call.arguments)] : []),
+  );
+
+let selectionEvent = (~timestamp, ~sessionId, ~preset, ~adjustments, tools) =>
+  object_([
+    ("timestamp", text(timestamp)),
+    ("sessionId", text(sessionId)),
+    ("type", text("selection")),
+    ("preset", optionalText(preset)),
+    ("adjustments", Js.Json.stringArray(Array.of_list(adjustments))),
+    ("tools", Js.Json.stringArray(Array.of_list(tools))),
+  ]);

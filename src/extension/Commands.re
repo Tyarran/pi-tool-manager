@@ -7,14 +7,10 @@ let update = (pi, context: Pi.context, change) =>
     | Ok(session) =>
       State.set(Active(config, session));
       Guard.apply(pi, config, session);
-      Pi.notify(
-        context.ui,
-        "Active tools: "
-        ++ Names.join(
-             Session.selection(config, session, ~known=Guard.knownTools(pi)),
-           ),
-        `info,
-      );
+      let tools =
+        Session.selection(config, session, ~known=Guard.knownTools(pi));
+      AuditLog.selectionChanged(context, tools);
+      Pi.notify(context.ui, "Active tools: " ++ Names.join(tools), `info);
     | Error(message) => Pi.notify(context.ui, message, `error)
     }
   | (NotConfigured | Invalid(_)) as state =>

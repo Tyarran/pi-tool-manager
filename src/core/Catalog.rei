@@ -29,4 +29,6 @@ let confirmTitle: string => string;
 
 let confirmMessage: (~intent: option(string), ~arguments: string) => string;
 
+let auditFailed: string => string;
+
 let blocked: string => string;

@@ -81,6 +81,9 @@ external writeText: (fileDescriptor, string) => unit = "writeSync";
 external closeFile: fileDescriptor => unit = "closeSync";
 
 [@mel.module "node:fs"]
+external appendFile: (string, string) => unit = "appendFileSync";
+
+[@mel.module "node:fs"]
 external readDirectory: string => array(string) = "readdirSync";
 
 type stats = {mtimeMs: float};

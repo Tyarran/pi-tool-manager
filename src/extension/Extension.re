@@ -1,6 +1,7 @@
 let start = (pi, context: Pi.context) => {
   let state = State.fromSettings(Pi.settings(pi));
   State.set(state);
+  AuditLog.start(context);
   switch (state) {
   | Active(config, session) =>
     List.iter(CommandTools.register(pi), config.tools);

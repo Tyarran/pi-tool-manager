@@ -56,6 +56,8 @@ let writeText: (fileDescriptor, string) => unit;
 
 let closeFile: fileDescriptor => unit;
 
+let appendFile: (string, string) => unit;
+
 let readDirectory: string => array(string);
 
 type stats = {mtimeMs: float};

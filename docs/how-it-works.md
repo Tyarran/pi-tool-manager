@@ -26,6 +26,31 @@ By default, the intent is only recorded for calls made through `tool_call`: a `c
 - `tool_call` and `tool_find` stay available, as well as selected tools that `tool_call` cannot run, such as `model-only` tools.
 - `codemode` scripts can no longer call the selected tools: the agent calls them through `tool_call` instead.
 
+## Audit log
+
+Set `audit` to record every call to a selected tool, and every change of selection, in a [JSON Lines](https://jsonlines.org) file:
+
+```json
+"audit": { "file": "~/.pi/agent/tool-audit.jsonl", "arguments": false }
+```
+
+| Key | Default | Description |
+|---|---|---|
+| `file` | — | Required. Relative paths are resolved from the project directory, `~` is the home directory. |
+| `arguments` | `false` | Also record the arguments of each call. They may contain secrets. |
+
+A call is recorded when it ends, or as soon as it is blocked:
+
+```json
+{"timestamp":"2026-12-01T12:00:00.000Z","sessionId":"…","type":"tool_call","tool":"jj_describe","toolCallId":"…","parentToolCallId":"…","intent":"Document the fix","preset":"code","decision":"allowed","reason":null,"durationMs":42,"status":"success"}
+```
+
+- `decision` is `allowed`, `approved` (confirmed by you) or `blocked`, with the `reason` of the block: outside the selection, denied by a policy, refused confirmation, or missing intent.
+- `intent` is the intent of the `tool_call` that made the call; `tool_call` and `tool_find` are not recorded themselves.
+- `/tool-preset` and `/tool` record a `selection` event with the preset, the adjustments and the selected tools.
+
+Writing the log never blocks a call: if the file cannot be written, the error is reported once.
+
 ## Commands
 
 | Command | Effect |

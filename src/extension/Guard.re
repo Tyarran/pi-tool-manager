@@ -129,24 +129,41 @@ let confirm = (call: Pi.toolCall, context: Pi.context) =>
     |> Js.Promise.then_(approved =>
          Js.Promise.resolve(
            approved
-             ? Js.Undefined.empty : block(Catalog.notApproved(call.toolName)),
+             ? Audit.Approved
+             : Audit.Blocked(Catalog.notApproved(call.toolName)),
          )
        );
   } else {
     Js.Promise.resolve(
-      block(Catalog.confirmationUnavailable(call.toolName)),
+      Audit.Blocked(Catalog.confirmationUnavailable(call.toolName)),
     );
   };
 
-let check = (pi, call, context) =>
-  switch (decide(pi, call)) {
-  | Allowed => Js.Promise.resolve(Js.Undefined.empty)
-  | Blocked(reason) => Js.Promise.resolve(block(reason))
-  | Confirm => confirm(call, context)
+let resultOf = (decision: Audit.decision) =>
+  switch (decision) {
+  | Allowed
+  | Approved => Js.Undefined.empty
+  | Blocked(reason) => block(reason)
   };
+
+let check = (pi, call, context) =>
+  (
+    switch (decide(pi, call)) {
+    | Allowed => Js.Promise.resolve(Audit.Allowed)
+    | Blocked(reason) => Js.Promise.resolve(Audit.Blocked(reason))
+    | Confirm => confirm(call, context)
+    }
+  )
+  |> Js.Promise.then_(decision => {
+       AuditLog.decided(context, call, decision);
+       Js.Promise.resolve(resultOf(decision));
+     });
 
 let register = pi => {
   Pi.onBeforeAgentStart(pi, (_event, _context) => sync(pi));
   Pi.onTurnStart(pi, (_event, _context) => sync(pi));
   Pi.onToolCall(pi, (call, context) => check(pi, call, context));
+  Pi.onToolResult(pi, (result, context) =>
+    AuditLog.finished(context, result)
+  );
 };

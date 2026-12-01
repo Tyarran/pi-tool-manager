@@ -610,6 +610,121 @@ describe("policies", () => {
   });
 });
 
+[@mel.module "node:fs"]
+external readFile: (string, [@mel.as "utf8"] _) => string = "readFileSync";
+
+[@mel.module "node:os"] external tmpdir: unit => string = "tmpdir";
+
+[@mel.module "node:crypto"] external randomUUID: unit => string = "randomUUID";
+
+describe("audit log", () => {
+  let fields = [
+    "type",
+    "tool",
+    "intent",
+    "preset",
+    "decision",
+    "reason",
+    "status",
+    "sessionId",
+  ];
+
+  let summary = line => {
+    let event = Js.Json.decodeObject(Js.Json.parseExn(line)) |> Option.get;
+    List.filter_map(
+      key =>
+        Js.Dict.get(event, key)
+        |> Option.map(value => (key, Js.Json.stringify(value))),
+      fields,
+    );
+  };
+
+  testPromise("records calls, decisions and selection changes", () => {
+    let file =
+      tmpdir() ++ "/pi-tool-manager-audit-" ++ randomUUID() ++ ".jsonl";
+    let fake =
+      start(
+        ~settings=
+          Some(
+            Printf.sprintf(
+              {|{
+  "baseTools": ["read", "edit"],
+  "presets": {"read-only": ["-edit"]},
+  "policies": {"edit": "deny"},
+  "audit": {"file": %s}
+}|},
+              Js.Json.stringify(Js.Json.string(file)),
+            ),
+          ),
+        (),
+      );
+    callThroughProxy(fake, ~tool="read", ~intent="Read the file", ())
+    |> Js.Promise.then_(_ =>
+         callThroughProxy(fake, ~tool="edit", ~intent="Fix the typo", ())
+       )
+    |> Js.Promise.then_(_ => {
+         FakePi.runCommand(fake, "tool-preset", "read-only");
+         let lines =
+           readFile(file)
+           |> String.trim
+           |> String.split_on_char('\n')
+           |> List.map(summary);
+         Js.Promise.resolve(
+           expect(lines)
+           |> toEqual([
+                [
+                  ("type", {|"tool_call"|}),
+                  ("tool", {|"read"|}),
+                  ("intent", {|"Read the file"|}),
+                  ("preset", "null"),
+                  ("decision", {|"allowed"|}),
+                  ("reason", "null"),
+                  ("status", {|"success"|}),
+                  ("sessionId", {|"session-1"|}),
+                ],
+                [
+                  ("type", {|"tool_call"|}),
+                  ("tool", {|"edit"|}),
+                  ("intent", {|"Fix the typo"|}),
+                  ("preset", "null"),
+                  ("decision", {|"blocked"|}),
+                  (
+                    "reason",
+                    {|"edit is denied by the tool policy (pi-tool-manager)"|},
+                  ),
+                  ("status", "null"),
+                  ("sessionId", {|"session-1"|}),
+                ],
+                [
+                  ("type", {|"selection"|}),
+                  ("preset", {|"read-only"|}),
+                  ("sessionId", {|"session-1"|}),
+                ],
+              ]),
+         );
+       });
+  });
+
+  test("reports once that it cannot write", () => {
+    let fake =
+      start(
+        ~settings=
+          Some(
+            {|{"baseTools": ["read", "edit"], "presets": {"a": ["-edit"]}, "audit": {"file": "/nonexistent/dir/audit.jsonl"}}|},
+          ),
+        (),
+      );
+    FakePi.runCommand(fake, "tool-preset", "a");
+    FakePi.runCommand(fake, "tool-preset", "a");
+    expect(
+      fake.notifications
+      |> List.filter(((level, _)) => level == "warning")
+      |> List.length,
+    )
+    |> toEqual(1);
+  });
+});
+
 describe("command-line tool environment", () => {
   let startWithEnvironment = () =>
     start(

@@ -104,6 +104,9 @@ let confirmMessage = (~intent, ~arguments) =>
   |> List.filter_map(Fun.id)
   |> String.concat("\n");
 
+let auditFailed = message =>
+  Printf.sprintf("%s could not write its audit log: %s", Config.key, message);
+
 let blocked = name =>
   Printf.sprintf(
     "%s is not allowed by the active tool selection (%s)",

@@ -2,10 +2,13 @@ type api;
 
 type ui;
 
+type sessionManager;
+
 type context = {
   cwd: string,
   ui,
   hasUI: bool,
+  sessionManager,
 };
 
 type level = [
@@ -47,12 +50,22 @@ type toolCall = {
   input: Js.Json.t,
 };
 
+type toolResult = {
+  toolName: string,
+  toolCallId: string,
+  isError: bool,
+};
+
 type block = {
   block: bool,
   reason: string,
 };
 
 let callable: toolInfo => bool;
+
+let sessionId: sessionManager => string;
+
+let onToolResult: (api, (toolResult, context) => unit) => unit;
 
 let confirm: (ui, string, string) => Js.Promise.t(bool);
 
