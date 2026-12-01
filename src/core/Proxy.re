@@ -6,6 +6,11 @@ let tools = Names.Set.of_list([toolCall, toolFind]);
 
 let defaultFindLimit = 8;
 
+let maxFindLimit = 25;
+
+let findLimit = limit =>
+  max(1, min(maxFindLimit, Option.value(limit, ~default=defaultFindLimit)));
+
 let callParameters =
   Js.Json.parseExn(
     {|{
@@ -43,7 +48,8 @@ let findParameters =
     "limit": {
       "type": "integer",
       "minimum": 1,
-      "description": "Maximum number of tools to return. Defaults to 8."
+      "maximum": 25,
+      "description": "Maximum number of tools to return. Defaults to 8, at most 25."
     }
   },
   "required": ["query"],

@@ -3,6 +3,15 @@ open Expect;
 
 let selection = Helpers.names(["read", "edit"]);
 
+describe("Proxy.findLimit", () =>
+  testAll(
+    "defaults and bounds the number of results",
+    [(None, 8), (Some(3), 3), (Some(0), 1), (Some(1000), 25)],
+    ((limit, expected)) =>
+    expect(Proxy.findLimit(limit)) |> toEqual(expected)
+  )
+);
+
 describe("Proxy.checkCall", () =>
   testAll(
     "checks the tool and the intent",

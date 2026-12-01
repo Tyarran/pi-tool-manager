@@ -40,7 +40,7 @@ let find = (pi, ~selection, params) => {
   Search.rank(
     params.query,
     List.map(documentOf, candidates),
-    ~limit=Option.value(params.limit, ~default=Proxy.defaultFindLimit),
+    ~limit=Proxy.findLimit(params.limit),
   )
   |> List.filter_map(name =>
        List.find_opt((tool: Pi.toolInfo) => tool.name == name, candidates)

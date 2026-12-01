@@ -130,6 +130,10 @@ describe("CommandTool.Spec.decode", () => {
         "tools.tool.env.A must be a string",
       ),
       (
+        {|{"description": "d", "command": ["ls", "{dir}"], "parameters": {"dir": {"type": "string", "pattern": "("}}}|},
+        "tools.tool.parameters.dir.pattern must be a valid regular expression: Invalid regular expression: /(/u: Unterminated group",
+      ),
+      (
         {|{"description": "d", "shell": true, "command": "echo \"{m}\"", "parameters": {"m": {"type": "string"}}}|},
         "tools.tool.command placeholder {m} must not be quoted: values are quoted automatically",
       ),

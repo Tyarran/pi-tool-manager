@@ -10,6 +10,10 @@ let findParameters: Js.Json.t;
 
 let defaultFindLimit: int;
 
+let maxFindLimit: int;
+
+let findLimit: option(int) => int;
+
 let checkCall:
   (~selection: Names.Set.t, ~tool: string, ~intent: string) =>
   result(unit, string);

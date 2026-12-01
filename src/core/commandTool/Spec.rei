@@ -49,4 +49,6 @@ type t = {
 
 let placeholder: string => string;
 
+let patternFlags: string;
+
 let decode: string => Decode.t(t);

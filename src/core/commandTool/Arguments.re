@@ -42,7 +42,10 @@ let checkEnum = (name, enum, text) =>
   };
 
 let matches = (pattern, text) =>
-  Js.Re.test(~str=text, Js.Re.fromStringWithFlags(pattern, ~flags="u"));
+  Js.Re.test(
+    ~str=text,
+    Js.Re.fromStringWithFlags(pattern, ~flags=Spec.patternFlags),
+  );
 
 let checkPattern = (name, pattern, text) =>
   switch (pattern) {

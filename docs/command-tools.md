@@ -40,7 +40,7 @@ Remember to add the tool to `baseTools` or to a preset: like any other tool, it 
 | `required` | The parameter must be provided. |
 | `requiredWhen` | `{ "other": ["value", …] }`: required when another string parameter has one of the values. Cannot be combined with `required`. |
 | `enum` | Allowed values. String and array parameters only. |
-| `pattern` | Regular expression every value must match. String and array parameters only. |
+| `pattern` | Regular expression every value must match, with the `u` flag. An invalid expression makes the configuration invalid. String and array parameters only. |
 | `deny` | Forbidden values. `--opt` also forbids `--opt=…`; a short option such as `-R` also forbids grouped forms such as `-iR`. String and array parameters only. |
 | `flag` | Option inserted before the value, for example `-m`. Repeated before each item of an array. A boolean with a flag only emits the flag when `true`. |
 

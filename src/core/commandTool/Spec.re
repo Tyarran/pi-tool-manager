@@ -60,9 +60,27 @@ let placeholder = name => "{" ++ name ++ "}";
 
 let strings = Decode.list(Decode.string);
 
+let patternFlags = "u";
+
+let regexError = error =>
+  Option.bind(Js.Exn.asJsExn(error), Js.Exn.message)
+  |> Option.value(~default="unknown error");
+
+let decodePattern = (path, json) => {
+  let* pattern = Decode.string(path, json);
+  switch (Js.Re.fromStringWithFlags(pattern, ~flags=patternFlags)) {
+  | _ => Ok(pattern)
+  | exception error =>
+    Decode.fail(
+      path,
+      "must be a valid regular expression: " ++ regexError(error),
+    )
+  };
+};
+
 let decodeText = (path, fields) => {
   let* enum = Decode.optionalField(strings, "enum", path, fields);
-  let* pattern = Decode.optionalField(Decode.string, "pattern", path, fields);
+  let* pattern = Decode.optionalField(decodePattern, "pattern", path, fields);
   let* deny = Decode.fieldOr(strings, "deny", ~default=[], path, fields);
   switch (enum) {
   | Some([]) => Decode.fail(path ++ ".enum", "must not be empty")
