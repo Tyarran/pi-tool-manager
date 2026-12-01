@@ -34,9 +34,40 @@ let environment: unit => Js.Dict.t(string);
 
 let aborted: abortSignal => bool;
 
-let onAbort: (abortSignal, unit => unit) => unit;
+type listenerOptions = {signal: abortSignal};
 
-let writeFile: (string, string) => unit;
+let onAbort: (abortSignal, unit => unit, listenerOptions) => unit;
+
+type abortController;
+
+let abortController: unit => abortController;
+
+let controllerSignal: abortController => abortSignal;
+
+let abort: abortController => unit;
+
+type fileDescriptor;
+
+let mkdtemp: string => string;
+
+let openFile: (string, int) => fileDescriptor;
+
+let writeText: (fileDescriptor, string) => unit;
+
+let closeFile: fileDescriptor => unit;
+
+let readDirectory: string => array(string);
+
+type stats = {mtimeMs: float};
+
+let stat: string => stats;
+
+type removeOptions = {
+  recursive: bool,
+  force: bool,
+};
+
+let remove: (string, removeOptions) => unit;
 
 let resolvePath: (string, string) => string;
 

@@ -26,7 +26,7 @@ let byteLength = text => {
   count(0, 0);
 };
 
-let tail = (~maxLines, ~maxBytes, text) => {
+let keepTail = (~maxLines, ~maxBytes, ~totalLines, text) => {
   let lines = String.split_on_char('\n', text);
   let rec keep = (kept, count, bytes, remaining) =>
     switch (remaining) {
@@ -38,7 +38,6 @@ let tail = (~maxLines, ~maxBytes, text) => {
     };
   let kept = keep([], 0, 0, List.rev(lines));
   let keptLines = List.length(kept);
-  let totalLines = List.length(lines);
   {
     text: String.concat("\n", kept),
     truncated: keptLines < totalLines,
@@ -47,11 +46,58 @@ let tail = (~maxLines, ~maxBytes, text) => {
   };
 };
 
+let newlines = text => Array.length(Js.String.split(~sep="\n", text)) - 1;
+
+let tail = (~maxLines, ~maxBytes, text) =>
+  keepTail(~maxLines, ~maxBytes, ~totalLines=newlines(text) + 1, text);
+
+type buffer = {
+  window: string,
+  newlines: int,
+  size: int,
+  capacity: int,
+};
+
+let buffer = (~maxBytes) => {
+  window: "",
+  newlines: 0,
+  size: 0,
+  capacity: maxBytes + 1,
+};
+
+let append = (buffer, chunk) => {
+  let window = buffer.window ++ chunk;
+  let length = Js.String.length(window);
+  {
+    ...buffer,
+    window:
+      length > buffer.capacity
+        ? Js.String.slice(~start=length - buffer.capacity, window) : window,
+    newlines: buffer.newlines + newlines(chunk),
+    size: buffer.size + Js.String.length(chunk),
+  };
+};
+
+let overflowed = buffer => buffer.size > buffer.capacity;
+
+let window = buffer => buffer.window;
+
+let tailOf = (~maxLines, ~maxBytes, buffer) =>
+  keepTail(
+    ~maxLines,
+    ~maxBytes,
+    ~totalLines=buffer.newlines + 1,
+    buffer.window,
+  );
+
 let withNotice = (output, ~file) =>
   Printf.sprintf(
-    "[Output truncated: last %d of %d lines. Full output saved to: %s]\n%s",
+    "[Output truncated: last %d of %d lines. %s]\n%s",
     output.keptLines,
     output.totalLines,
-    file,
+    switch (file) {
+    | Some(file) => "Full output saved to: " ++ file
+    | None => "The full output could not be saved"
+    },
     output.text,
   );

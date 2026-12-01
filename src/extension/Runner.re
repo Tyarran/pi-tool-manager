@@ -6,38 +6,79 @@ type command = {
   output: CommandTool.Spec.output,
 };
 
-let killGraceMs = 5000;
+let defaultKillGraceMs = 5000;
 
-let display = (limits: CommandTool.Spec.output, ~stream, text) => {
+type log =
+  | NotStarted
+  | Saving(Logs.file)
+  | Unsaved;
+
+type capture = {
+  stream: string,
+  limits: CommandTool.Spec.output,
+  mutable buffer: CommandTool.Output.buffer,
+  mutable log,
+};
+
+let capture = (limits: CommandTool.Spec.output, stream) => {
+  stream,
+  limits,
+  buffer: CommandTool.Output.buffer(~maxBytes=limits.maxBytes),
+  log: NotStarted,
+};
+
+let startLog = (capture, text) =>
+  switch (Logs.create(~stream=capture.stream, text)) {
+  | Some(file) => Saving(file)
+  | None => Unsaved
+  };
+
+let record = (capture, chunk) => {
+  let previous = capture.buffer;
+  capture.buffer = CommandTool.Output.append(previous, chunk);
+  switch (capture.log) {
+  | Saving(file) => Logs.append(file, chunk)
+  | NotStarted when CommandTool.Output.overflowed(capture.buffer) =>
+    capture.log =
+      startLog(capture, CommandTool.Output.window(previous) ++ chunk)
+  | NotStarted
+  | Unsaved => ()
+  };
+};
+
+let display = capture => {
   let output =
-    CommandTool.Output.tail(
-      ~maxLines=limits.maxLines,
-      ~maxBytes=limits.maxBytes,
-      text,
+    CommandTool.Output.tailOf(
+      ~maxLines=capture.limits.maxLines,
+      ~maxBytes=capture.limits.maxBytes,
+      capture.buffer,
     );
   if (output.truncated) {
-    let file =
-      Node.joinPath(
-        Node.tmpdir(),
-        Printf.sprintf(
-          "pi-tool-manager-%s-%s.log",
-          stream,
-          Node.randomUUID(),
-        ),
-      );
-    Node.writeFile(file, text);
-    CommandTool.Output.withNotice(output, ~file);
+    let log =
+      switch (capture.log) {
+      | NotStarted =>
+        startLog(capture, CommandTool.Output.window(capture.buffer))
+      | Saving(_)
+      | Unsaved => capture.log
+      };
+    switch (log) {
+    | Saving(file) =>
+      Logs.close(file);
+      CommandTool.Output.withNotice(output, ~file=Some(file.path));
+    | NotStarted
+    | Unsaved => CommandTool.Output.withNotice(output, ~file=None)
+    };
   } else {
     output.text;
   };
 };
 
-let resultOf = (command, ~stdout, ~stderr, outcome) => {
+let resultOf = (~stdout, ~stderr, outcome) => {
   PiTool.content: [|
     PiTool.text(
       CommandTool.Outcome.format(
-        ~stdout=display(command.output, ~stream="stdout", stdout),
-        ~stderr=display(command.output, ~stream="stderr", stderr),
+        ~stdout=display(stdout),
+        ~stderr=display(stderr),
         outcome,
       ),
     ),
@@ -51,11 +92,9 @@ let environment = env => {
   merged;
 };
 
-let collect = stream => {
-  let chunks = ref([]);
+let collect = (stream, capture) => {
   Node.setEncoding(stream, "utf8");
-  Node.onData(stream, chunk => chunks := [chunk, ...chunks^]);
-  () => String.concat("", List.rev(chunks^));
+  Node.onData(stream, record(capture));
 };
 
 let killGroup = (child, signalName) =>
@@ -75,7 +114,7 @@ let exitOutcome = (~stopReason, code, signalName): CommandTool.Outcome.t =>
   | (None, None, None) => Exited(-1)
   };
 
-let supervise = (command, ~program, ~args, ~signal, ~resolve) => {
+let supervise = (command, ~program, ~args, ~signal, ~killGraceMs, ~resolve) => {
   let child =
     Node.spawn(
       program,
@@ -87,26 +126,35 @@ let supervise = (command, ~program, ~args, ~signal, ~resolve) => {
         env: environment(command.env),
       },
     );
-  let stdout = collect(Node.stdout(child));
-  let stderr = collect(Node.stderr(child));
+  let stdout = capture(command.output, "stdout");
+  let stderr = capture(command.output, "stderr");
+  collect(Node.stdout(child), stdout);
+  collect(Node.stderr(child), stderr);
   let finished = ref(false);
   let stopReason = ref(None);
-  let timers = ref([]);
-  let schedule = (delay, action) =>
-    timers := [Js.Global.setTimeout(~f=action, delay), ...timers^];
-  let finish = outcome =>
-    if (! finished^) {
-      finished := true;
-      List.iter(Js.Global.clearTimeout, timers^);
-      resolve(
-        resultOf(command, ~stdout=stdout(), ~stderr=stderr(), outcome),
-      );
-    };
-  let stop = reason =>
+  let listeners = Node.abortController();
+  let stop = (reason: CommandTool.Outcome.t) =>
     if (! finished^ && Option.is_none(stopReason^)) {
       stopReason := Some(reason);
       killGroup(child, "SIGTERM");
-      schedule(killGraceMs, () => killGroup(child, "SIGKILL"));
+      ignore(
+        Js.Global.setTimeout(
+          ~f=() => killGroup(child, "SIGKILL"),
+          killGraceMs,
+        ),
+      );
+    };
+  let timeout =
+    Js.Global.setTimeout(
+      ~f=() => stop(TimedOut(command.timeout)),
+      command.timeout * 1000,
+    );
+  let finish = outcome =>
+    if (! finished^) {
+      finished := true;
+      Js.Global.clearTimeout(timeout);
+      Node.abort(listeners);
+      resolve(resultOf(~stdout, ~stderr, outcome));
     };
   Node.onError(child, error =>
     finish(
@@ -116,23 +164,32 @@ let supervise = (command, ~program, ~args, ~signal, ~resolve) => {
   Node.onClose(child, (code, signalName) =>
     finish(exitOutcome(~stopReason=stopReason^, code, signalName))
   );
-  schedule(command.timeout * 1000, () => stop(TimedOut(command.timeout)));
   switch (Js.Nullable.toOption(signal)) {
   | Some(signal) when Node.aborted(signal) => stop(Aborted)
-  | Some(signal) => Node.onAbort(signal, () => stop(Aborted))
+  | Some(signal) =>
+    Node.onAbort(
+      signal,
+      () => stop(Aborted),
+      { signal: Node.controllerSignal(listeners) },
+    )
   | None => ()
   };
 };
 
-let run = (command, ~signal) =>
+let run = (~killGraceMs=defaultKillGraceMs, command, ~signal) =>
   switch (command.argv) {
   | [] =>
     Js.Promise.resolve(
-      resultOf(command, ~stdout="", ~stderr="", Failed("empty command")),
+      resultOf(
+        ~stdout=capture(command.output, "stdout"),
+        ~stderr=capture(command.output, "stderr"),
+        Failed("empty command"),
+      ),
     )
   | [program, ...args] =>
     Js.Promise.make((~resolve, ~reject as _) =>
-      supervise(command, ~program, ~args, ~signal, ~resolve=result =>
+      supervise(
+        command, ~program, ~args, ~signal, ~killGraceMs, ~resolve=result =>
         resolve(. result)
       )
     )

@@ -49,12 +49,51 @@ let environment = () => Js.Dict.fromArray(Js.Dict.entries(env));
 
 [@mel.get] external aborted: abortSignal => bool = "aborted";
 
+type listenerOptions = {signal: abortSignal};
+
 [@mel.send]
-external onAbort: (abortSignal, [@mel.as "abort"] _, unit => unit) => unit =
+external onAbort:
+  (abortSignal, [@mel.as "abort"] _, unit => unit, listenerOptions) => unit =
   "addEventListener";
 
+type abortController;
+
+[@mel.new]
+external abortController: unit => abortController = "AbortController";
+
+[@mel.get]
+external controllerSignal: abortController => abortSignal = "signal";
+
+[@mel.send] external abort: abortController => unit = "abort";
+
+type fileDescriptor;
+
+[@mel.module "node:fs"] external mkdtemp: string => string = "mkdtempSync";
+
 [@mel.module "node:fs"]
-external writeFile: (string, string) => unit = "writeFileSync";
+external openFile: (string, [@mel.as "wx"] _, int) => fileDescriptor =
+  "openSync";
+
+[@mel.module "node:fs"]
+external writeText: (fileDescriptor, string) => unit = "writeSync";
+
+[@mel.module "node:fs"]
+external closeFile: fileDescriptor => unit = "closeSync";
+
+[@mel.module "node:fs"]
+external readDirectory: string => array(string) = "readdirSync";
+
+type stats = {mtimeMs: float};
+
+[@mel.module "node:fs"] external stat: string => stats = "statSync";
+
+type removeOptions = {
+  recursive: bool,
+  force: bool,
+};
+
+[@mel.module "node:fs"]
+external remove: (string, removeOptions) => unit = "rmSync";
 
 [@mel.module "node:path"]
 external resolvePath: (string, string) => string = "resolve";

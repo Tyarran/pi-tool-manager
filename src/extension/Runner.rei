@@ -7,5 +7,5 @@ type command = {
 };
 
 let run:
-  (command, ~signal: Js.Nullable.t(Node.abortSignal)) =>
+  (~killGraceMs: int=?, command, ~signal: Js.Nullable.t(Node.abortSignal)) =>
   Js.Promise.t(PiTool.result);
