@@ -36,6 +36,11 @@ type output = {
   maxBytes: int,
 };
 
+type environment = {
+  inherits: bool,
+  allowed: list(string),
+};
+
 type t = {
   name: string,
   description: string,
@@ -44,10 +49,16 @@ type t = {
   timeout: int,
   cwd: option(string),
   env: Names.Map.t(token),
+  environment,
   output,
 };
 
 let defaultTimeout = 120;
+
+let defaultEnvironment = {
+  inherits: true,
+  allowed: [],
+};
 
 let defaultOutput = {
   maxLines: 2000,
@@ -410,7 +421,36 @@ let decodeOutput = (path, fields) => {
   });
 };
 
-let decode = (name, path, json) => {
+let decodeEnvironment = (~defaults, path, fields) => {
+  let* inherits =
+    Decode.fieldOr(
+      Decode.bool,
+      "inheritEnv",
+      ~default=defaults.inherits,
+      path,
+      fields,
+    );
+  let* allowed = Decode.optionalField(strings, "allowedEnv", path, fields);
+  switch (inherits, allowed) {
+  | (true, Some(_)) =>
+    Decode.fail(
+      path ++ ".allowedEnv",
+      "only applies when inheritEnv is false",
+    )
+  | (false, Some(allowed)) =>
+    Ok({
+      inherits,
+      allowed,
+    })
+  | (_, None) =>
+    Ok({
+      inherits,
+      allowed: defaults.allowed,
+    })
+  };
+};
+
+let decode = (~environment as defaults, name, path, json) => {
   let* fields = Decode.object_(path, json);
   let* description = Decode.field(Decode.string, "description", path, fields);
   let* shell =
@@ -447,6 +487,7 @@ let decode = (name, path, json) => {
       path,
       fields,
     );
+  let* environment = decodeEnvironment(~defaults, path, fields);
   let* output = decodeOutput(path, fields);
   let* () = checkReferences(path, command, env, parameters);
   Ok({
@@ -457,6 +498,7 @@ let decode = (name, path, json) => {
     timeout,
     cwd,
     env,
+    environment,
     output,
   });
 };

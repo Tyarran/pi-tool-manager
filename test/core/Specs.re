@@ -1,5 +1,10 @@
 let decode = (~name="tool", text) =>
-  CommandTool.Spec.decode(name, "tools." ++ name, Helpers.json(text));
+  CommandTool.Spec.decode(
+    ~environment=CommandTool.Spec.defaultEnvironment,
+    name,
+    "tools." ++ name,
+    Helpers.json(text),
+  );
 
 let make = text =>
   switch (decode(text)) {

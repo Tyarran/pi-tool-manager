@@ -36,6 +36,11 @@ type output = {
   maxBytes: int,
 };
 
+type environment = {
+  inherits: bool,
+  allowed: list(string),
+};
+
 type t = {
   name: string,
   description: string,
@@ -44,11 +49,18 @@ type t = {
   timeout: int,
   cwd: option(string),
   env: Names.Map.t(token),
+  environment,
   output,
 };
+
+let defaultEnvironment: environment;
+
+let decodeEnvironment:
+  (~defaults: environment, string, Js.Dict.t(Js.Json.t)) =>
+  result(environment, string);
 
 let placeholder: string => string;
 
 let patternFlags: string;
 
-let decode: string => Decode.t(t);
+let decode: (~environment: environment, string) => Decode.t(t);

@@ -396,6 +396,55 @@ describe("tool_call", () => {
   });
 });
 
+describe("command-line tool environment", () => {
+  let startWithEnvironment = () =>
+    start(
+      ~settings=
+        Some(
+          {|{
+  "baseTools": ["show_env"],
+  "inheritEnv": false,
+  "allowedEnv": ["PATH"],
+  "tools": {
+    "show_env": {
+      "description": "Print a variable",
+      "command": ["printenv", "{name}"],
+      "parameters": {"name": {"type": "string", "required": true}},
+      "env": {"EXTRA": "yes"}
+    }
+  }
+}|},
+        ),
+      (),
+    );
+
+  testPromise("hides the variables that are not allowed", () =>
+    callThroughProxy(
+      startWithEnvironment(),
+      ~tool="show_env",
+      ~arguments={|{"name": "HOME"}|},
+      (),
+    )
+    |> Js.Promise.then_(text =>
+         Js.Promise.resolve(expect(text) |> toEqual("Exit code: 1"))
+       )
+  );
+
+  testPromise("passes the env of the tool", () =>
+    callThroughProxy(
+      startWithEnvironment(),
+      ~tool="show_env",
+      ~arguments={|{"name": "EXTRA"}|},
+      (),
+    )
+    |> Js.Promise.then_(text =>
+         Js.Promise.resolve(
+           expect(text) |> toEqual("stdout:\nyes\n\nExit code: 0"),
+         )
+       )
+  );
+});
+
 describe("tool_find", () => {
   testPromise("leaves out the tools tool_call cannot call", () =>
     FakePi.call(startWithModelOnly(), "tool_find", {|{"query": "ask user"}|})

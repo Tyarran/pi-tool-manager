@@ -45,6 +45,33 @@ describe("Config.decode", () => {
     expect(Config.decode(None)) |> toEqual(Ok(None))
   );
 
+  test("applies the top-level environment to command-line tools", () =>
+    expect(
+      decode(
+        {|{
+          "baseTools": [],
+          "inheritEnv": false,
+          "allowedEnv": ["PATH"],
+          "tools": {
+            "a": {"description": "a", "command": ["ls"]},
+            "b": {"description": "b", "command": ["ls"], "inheritEnv": true}
+          }
+        }|},
+      )
+      |> Result.map(config =>
+           switch (config) {
+           | Some(config: Config.t) =>
+             List.map(
+               (tool: CommandTool.Spec.t) => tool.environment.inherits,
+               config.tools,
+             )
+           | None => []
+           }
+         ),
+    )
+    |> toEqual(Ok([false, true]))
+  );
+
   testAll(
     "reports invalid configurations",
     [
@@ -69,6 +96,10 @@ describe("Config.decode", () => {
       (
         {|{"baseTools": [], "tools": {"jj": {"description": "jj", "command": ["jj", "{rev}"]}}}|},
         "pi-tool-manager.tools.jj uses an undeclared parameter \"rev\"",
+      ),
+      (
+        {|{"baseTools": [], "allowedEnv": ["PATH"]}|},
+        "pi-tool-manager.allowedEnv only applies when inheritEnv is false",
       ),
     ],
     ((text, expected)) =>

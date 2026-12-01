@@ -28,8 +28,28 @@ Remember to add the tool to `baseTools` or to a preset: like any other tool, it 
 | `parameters` | object | `{}` | Parameter name → definition, described below. Every parameter must be used, every placeholder declared. |
 | `timeout` | integer | `120` | Seconds before the process group receives `SIGTERM`, then `SIGKILL` 5 seconds later, even if the main process has already exited. |
 | `cwd` | string | project directory | Working directory, relative to the project directory. |
-| `env` | object | `{}` | Extra environment variables: literal strings or a `{name}` placeholder. |
+| `env` | object | `{}` | Extra environment variables: literal strings or a `{name}` placeholder. Always set, on top of the inherited variables. |
+| `inheritEnv` | boolean | `true` | Pass pi's whole environment to the command. Set it to `false` to keep API keys and tokens away from the command. |
+| `allowedEnv` | string[] | `[]` | With `inheritEnv: false`, the variables of pi's environment passed to the command. `*` matches any characters, as in `LC_*`. |
 | `maxLines` / `maxBytes` | integer | `2000` / `51200` | Output kept for each stream. Only the end of the output is held in memory; when it is truncated, the full output is written to a log file readable only by you, in a private temporary directory. Log directories older than 7 days are removed. |
+
+`inheritEnv` and `allowedEnv` can also be set at the top of the `pi-tool-manager` key: they are then the defaults of every command-line tool, and each tool can override them.
+
+```json
+"pi-tool-manager": {
+  "inheritEnv": false,
+  "allowedEnv": ["PATH", "HOME", "LANG", "LC_*"],
+  "tools": {
+    "gh_pr_list": {
+      "description": "List the pull requests",
+      "command": ["gh", "pr", "list"],
+      "allowedEnv": ["PATH", "HOME", "GH_TOKEN"]
+    }
+  }
+}
+```
+
+Without `PATH` in the allowed variables, programs are only looked up in `/usr/bin` and `/bin`.
 
 ## Parameter definition
 

@@ -86,12 +86,6 @@ let resultOf = (~stdout, ~stderr, outcome) => {
   isError: CommandTool.Outcome.isError(outcome),
 };
 
-let environment = env => {
-  let merged = Node.environment();
-  List.iter(((name, value)) => Js.Dict.set(merged, name, value), env);
-  merged;
-};
-
 let collect = (stream, capture) => {
   Node.setEncoding(stream, "utf8");
   Node.onData(stream, record(capture));
@@ -123,7 +117,7 @@ let supervise = (command, ~program, ~args, ~signal, ~killGraceMs, ~resolve) => {
         cwd: command.cwd,
         detached: true,
         stdio: [|"ignore", "pipe", "pipe"|],
-        env: environment(command.env),
+        env: Js.Dict.fromList(command.env),
       },
     );
   let stdout = capture(command.output, "stdout");

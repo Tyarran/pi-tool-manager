@@ -43,9 +43,15 @@ let decodeConfig = (path, json) => {
   let* defaultPreset =
     Decode.optionalField(Decode.string, "defaultPreset", path, fields);
   let* () = checkDefaultPreset(path, presets, defaultPreset);
+  let* environment =
+    CommandTool.Spec.decodeEnvironment(
+      ~defaults=CommandTool.Spec.defaultEnvironment,
+      path,
+      fields,
+    );
   let* tools =
     Decode.fieldOr(
-      Decode.dict(CommandTool.Spec.decode),
+      Decode.dict(CommandTool.Spec.decode(~environment)),
       "tools",
       ~default=Names.Map.empty,
       path,

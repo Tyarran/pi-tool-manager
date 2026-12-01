@@ -13,7 +13,12 @@ let execute =
     Runner.run(
       {
         argv: CommandTool.Render.argv(spec, values, ~home),
-        env: CommandTool.Render.env(spec, values, ~home),
+        env:
+          CommandTool.Environment.make(
+            spec.environment,
+            ~parent=Array.to_list(Js.Dict.entries(Node.environment())),
+            CommandTool.Render.env(spec, values, ~home),
+          ),
         cwd: workingDirectory(spec, ~home, ~projectDirectory=context.cwd),
         timeout: spec.timeout,
         output: spec.output,
