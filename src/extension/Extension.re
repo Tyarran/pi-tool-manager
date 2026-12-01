@@ -18,6 +18,7 @@ let activate = pi => {
   Pi.onSessionStart(pi, (_event, context) => start(pi, context));
   Guard.register(pi);
   Commands.register(pi);
-  ToolCall.register(pi, ~selection=State.selection);
-  ToolFind.register(pi, ~selection=State.selection);
+  let selection = () => State.selection(~known=Guard.knownTools(pi));
+  ToolCall.register(pi, ~selection);
+  ToolFind.register(pi, ~selection);
 };

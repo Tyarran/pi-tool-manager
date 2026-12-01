@@ -13,25 +13,29 @@ let start = (config: Config.t) => {
 let presetOf = (config: Config.t, name) =>
   Names.Map.find_opt(name, config.presets);
 
-let selection = (config: Config.t, session) => {
+let selection = (config: Config.t, session, ~known) => {
   let base =
     switch (Option.bind(session.preset, presetOf(config))) {
-    | Some(preset) => Selection.resolve(~base=config.baseTools, preset)
-    | None => config.baseTools
+    | Some(preset) =>
+      Selection.resolve(~known, ~base=config.baseTools, preset)
+    | None => Selection.expandAll(~known, config.baseTools)
     };
-  Selection.apply(base, session.adjustments);
+  Selection.apply(~known, base, session.adjustments);
 };
 
-let active = (config, session) =>
-  Names.Set.union(selection(config, session), Proxy.tools);
+let active = (config, session, ~known) =>
+  Names.Set.union(selection(config, session, ~known), Proxy.tools);
 
-let allows = (config, session, name) =>
-  Names.Set.mem(name, active(config, session));
+let allows = (config, session, ~known, name) =>
+  Names.Set.mem(
+    name,
+    active(config, session, ~known=Names.Set.add(name, known)),
+  );
 
 let needsSync = (config, session, ~known, ~active as current) =>
   !
     Names.Set.equal(
-      Names.Set.inter(active(config, session), known),
+      Names.Set.inter(active(config, session, ~known), known),
       current,
     );
 
@@ -40,6 +44,18 @@ let checkKnown = (~known, names) => {
   Names.Set.is_empty(unknown)
     ? Ok() : Error("Unknown tools: " ++ Names.join(unknown));
 };
+
+let checkPatterns = (~known, names) =>
+  switch (
+    List.find_opt(
+      name =>
+        Glob.isPattern(name) && !Names.Set.exists(Glob.matches(name), known),
+      names,
+    )
+  ) {
+  | Some(pattern) => Error(Printf.sprintf("No tool matches %s", pattern))
+  | None => Ok()
+  };
 
 let switchPreset = (config: Config.t, ~known, name) =>
   switch (presetOf(config, name)) {
@@ -61,18 +77,20 @@ let switchPreset = (config: Config.t, ~known, name) =>
         ~known,
         Names.Set.union(
           Selection.referencedNames(preset),
-          selection(config, session),
+          selection(config, session, ~known),
         ),
       );
     Ok(session);
   };
 
 let adjust = (~known, session, modifiers) => {
+  let names = List.map(Selection.modifierName, modifiers);
   let* () =
     checkKnown(
       ~known,
-      Names.Set.of_list(List.map(Selection.modifierName, modifiers)),
+      Names.Set.of_list(List.filter(name => !Glob.isPattern(name), names)),
     );
+  let* () = checkPatterns(~known, names);
   Ok({
     ...session,
     adjustments: session.adjustments @ modifiers,

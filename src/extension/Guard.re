@@ -7,7 +7,11 @@ let knownTools = pi =>
 let apply = (pi, config, session) =>
   Pi.setActiveTools(
     pi,
-    Array.of_list(Names.Set.elements(Session.active(config, session))),
+    Array.of_list(
+      Names.Set.elements(
+        Session.active(config, session, ~known=knownTools(pi)),
+      ),
+    ),
   );
 
 let activeTools = pi =>
@@ -29,10 +33,17 @@ let sync = pi =>
   | Invalid(_) => ()
   };
 
-let check = (call: Pi.toolCall) =>
+let check = (pi, call: Pi.toolCall) =>
   switch (State.get()) {
   | Active(config, session)
-      when !Session.allows(config, session, call.toolName) =>
+      when
+        !
+          Session.allows(
+            config,
+            session,
+            ~known=knownTools(pi),
+            call.toolName,
+          ) =>
     Js.Undefined.return({
       Pi.block: true,
       reason: Catalog.blocked(call.toolName),
@@ -45,5 +56,5 @@ let check = (call: Pi.toolCall) =>
 let register = pi => {
   Pi.onBeforeAgentStart(pi, (_event, _context) => sync(pi));
   Pi.onTurnStart(pi, (_event, _context) => sync(pi));
-  Pi.onToolCall(pi, (call, _context) => check(call));
+  Pi.onToolCall(pi, (call, _context) => check(pi, call));
 };

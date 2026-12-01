@@ -9,7 +9,10 @@ let update = (pi, context: Pi.context, change) =>
       Guard.apply(pi, config, session);
       Pi.notify(
         context.ui,
-        "Active tools: " ++ Names.join(Session.selection(config, session)),
+        "Active tools: "
+        ++ Names.join(
+             Session.selection(config, session, ~known=Guard.knownTools(pi)),
+           ),
         `info,
       );
     | Error(message) => Pi.notify(context.ui, message, `error)

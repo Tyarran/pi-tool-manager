@@ -19,7 +19,7 @@ The extension reads the `pi-tool-manager` key from pi's settings: `~/.pi/agent/s
 
 | Key | Type | Description |
 |---|---|---|
-| `baseTools` | string[] | Required. Plain tool names. |
+| `baseTools` | string[] | Required. Tool names or [patterns](#patterns). |
 | `presets` | object | Preset name → list of entries, described below. |
 | `defaultPreset` | string | Preset applied at session start. Without it, the base list is used. |
 | `tools` | object | [Command-line tools](command-tools.md) to register. |
@@ -40,3 +40,21 @@ A preset follows the same rules as pi's `defaultTools`:
 | `["read"]` | `read` |
 
 The `/tool +name -name` adjustments of a session apply on top of the preset with the same rules.
+
+## Patterns
+
+Every entry can be a pattern where `*` matches any characters, for example to select the tools of an MCP server without naming them one by one:
+
+```json
+{
+  "baseTools": ["read", "edit", "mcp__palace__*"],
+  "presets": {
+    "review": ["-edit", "-mcp__palace__delete_*"]
+  }
+}
+```
+
+- A pattern selects every registered tool it matches, including tools registered later, such as the tools of an MCP server that connects after the session started.
+- `+pattern` adds the matching tools, `-pattern` removes the selected tools it matches. Entries apply in order.
+- `/tool +pattern` fails when the pattern matches no registered tool; a pattern in the configuration may match nothing yet.
+- The selection reported by `/tool` and `/tool-preset` lists the tools the patterns currently match.

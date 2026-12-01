@@ -16,9 +16,9 @@ let fromSettings = settings =>
   | Error(message) => Invalid(message)
   };
 
-let selection = () =>
+let selection = (~known) =>
   switch (get()) {
-  | Active(config, session) => Session.selection(config, session)
+  | Active(config, session) => Session.selection(config, session, ~known)
   | NotConfigured
   | Invalid(_) => Names.Set.empty
   };

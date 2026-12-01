@@ -90,19 +90,42 @@ let modifierName = modifier =>
   | Remove(name) => name
   };
 
-let applyOne = (tools, modifier) =>
+let expand = (~known, name) =>
+  Glob.isPattern(name)
+    ? Names.Set.filter(Glob.matches(name), known)
+    : Names.Set.singleton(name);
+
+let expandAll = (~known, names) =>
+  Names.Set.fold(
+    (name, tools) => Names.Set.union(expand(~known, name), tools),
+    names,
+    Names.Set.empty,
+  );
+
+let applyOne = (~known, tools, modifier) =>
   switch (modifier) {
-  | Add(name) => Names.Set.add(name, tools)
-  | Remove(name) => Names.Set.remove(name, tools)
+  | Add(name) => Names.Set.union(expand(~known, name), tools)
+  | Remove(name) =>
+    Glob.isPattern(name)
+      ? Names.Set.filter(tool => !Glob.matches(name, tool), tools)
+      : Names.Set.remove(name, tools)
   };
 
-let apply = (tools, modifiers) => List.fold_left(applyOne, tools, modifiers);
+let apply = (~known, tools, modifiers) =>
+  List.fold_left(applyOne(~known), tools, modifiers);
 
-let resolve = (~base, preset) =>
-  apply(Option.value(preset.replacement, ~default=base), preset.modifiers);
+let resolve = (~known, ~base, preset) =>
+  apply(
+    ~known,
+    expandAll(~known, Option.value(preset.replacement, ~default=base)),
+    preset.modifiers,
+  );
+
+let plainNames = Names.Set.filter(name => !Glob.isPattern(name));
 
 let referencedNames = preset =>
   Names.Set.union(
     Option.value(preset.replacement, ~default=Names.Set.empty),
     Names.Set.of_list(List.map(modifierName, preset.modifiers)),
-  );
+  )
+  |> plainNames;

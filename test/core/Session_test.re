@@ -28,7 +28,7 @@ let session = (preset, adjustments): Session.t => {
 };
 
 let selection = session =>
-  Names.Set.elements(Session.selection(config, session));
+  Names.Set.elements(Session.selection(config, session, ~known));
 
 describe("Session", () => {
   test("starts on the default preset", () =>
@@ -52,7 +52,7 @@ describe("Session", () => {
   test("activates the proxy tools with the selection", () =>
     expect(
       Names.Set.elements(
-        Session.active(config, session(Some("read-only"), [])),
+        Session.active(config, session(Some("read-only"), []), ~known),
       ),
     )
     |> toEqual(["read", "tool_call", "tool_find"])
@@ -62,7 +62,9 @@ describe("Session", () => {
     "allows only active tools",
     [("edit", true), ("tool_call", true), ("bash", false)],
     ((name, expected)) =>
-    expect(Session.allows(config, session(Some("no-bash"), []), name))
+    expect(
+      Session.allows(config, session(Some("no-bash"), []), ~known, name),
+    )
     |> toBe(expected)
   );
 
@@ -122,4 +124,44 @@ describe("Session", () => {
     )
     |> toEqual("Unknown tools: ls")
   );
+
+  test("accepts patterns that match known tools", () =>
+    expect(
+      Session.adjust(~known, session(None, []), [Add("gr*")])
+      |> Result.map(session =>
+           Names.Set.elements(Session.selection(config, session, ~known))
+         ),
+    )
+    |> toEqual(Ok(["bash", "edit", "grep", "read"]))
+  );
+
+  test("rejects patterns that match no tool", () =>
+    expect(
+      Session.adjust(~known, session(None, []), [Add("mcp__*")])
+      |> Helpers.message,
+    )
+    |> toEqual("No tool matches mcp__*")
+  );
+
+  test("allows a tool matched by a pattern before it is known", () => {
+    let config =
+      switch (
+        Config.decode(
+          Some(Helpers.json({|{"baseTools": ["read", "mcp__docs__*"]}|})),
+        )
+      ) {
+      | Ok(Some(config)) => config
+      | Ok(None)
+      | Error(_) => failwith("invalid test configuration")
+      };
+    expect(
+      Session.allows(
+        config,
+        Session.start(config),
+        ~known,
+        "mcp__docs__search",
+      ),
+    )
+    |> toBe(true);
+  });
 });

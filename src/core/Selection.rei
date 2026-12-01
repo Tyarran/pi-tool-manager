@@ -15,8 +15,10 @@ let parseModifiers: list(string) => result(list(modifier), string);
 
 let modifierName: modifier => string;
 
-let apply: (Names.Set.t, list(modifier)) => Names.Set.t;
+let expandAll: (~known: Names.Set.t, Names.Set.t) => Names.Set.t;
 
-let resolve: (~base: Names.Set.t, preset) => Names.Set.t;
+let apply: (~known: Names.Set.t, Names.Set.t, list(modifier)) => Names.Set.t;
+
+let resolve: (~known: Names.Set.t, ~base: Names.Set.t, preset) => Names.Set.t;
 
 let referencedNames: preset => Names.Set.t;

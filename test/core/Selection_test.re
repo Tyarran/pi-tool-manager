@@ -3,10 +3,20 @@ open Expect;
 
 let base = Helpers.names(["read", "edit", "bash"]);
 
-let resolve = texts =>
+let known =
+  Helpers.names([
+    "read",
+    "edit",
+    "bash",
+    "mcp__palace__search",
+    "mcp__palace__store",
+    "mcp__palace__delete_drawer",
+  ]);
+
+let resolve = (~base=base, texts) =>
   Selection.parsePreset(texts)
   |> Result.map(preset =>
-       Names.Set.elements(Selection.resolve(~base, preset))
+       Names.Set.elements(Selection.resolve(~known, ~base, preset))
      );
 
 describe("Selection.resolve", () =>
@@ -20,6 +30,34 @@ describe("Selection.resolve", () =>
     ],
     ((texts, expected)) =>
     expect(resolve(texts)) |> toEqual(Ok(expected))
+  )
+);
+
+describe("Selection.resolve with patterns", () =>
+  testAll(
+    "expands patterns against the known tools",
+    [
+      (
+        ["read", "mcp__palace__*"],
+        [],
+        [
+          "mcp__palace__delete_drawer",
+          "mcp__palace__search",
+          "mcp__palace__store",
+          "read",
+        ],
+      ),
+      (
+        ["read", "mcp__palace__*"],
+        ["-mcp__palace__delete_*"],
+        ["mcp__palace__search", "mcp__palace__store", "read"],
+      ),
+      (["read"], ["+mcp__*__search"], ["mcp__palace__search", "read"]),
+      (["read", "mcp__docs__*"], [], ["read"]),
+    ],
+    ((base, texts, expected)) =>
+    expect(resolve(~base=Helpers.names(base), texts))
+    |> toEqual(Ok(expected))
   )
 );
 
@@ -62,7 +100,7 @@ describe("Selection.parseModifiers", () => {
   );
 });
 
-describe("Selection.referencedNames", () =>
+describe("Selection.referencedNames", () => {
   test("lists replacements and modified names", () =>
     expect(
       Selection.parsePreset(["ls", "+read", "-bash"])
@@ -71,5 +109,15 @@ describe("Selection.referencedNames", () =>
          ),
     )
     |> toEqual(Ok(["bash", "ls", "read"]))
-  )
-);
+  );
+
+  test("leaves out patterns", () =>
+    expect(
+      Selection.parsePreset(["+mcp__*", "-bash"])
+      |> Result.map(preset =>
+           Names.Set.elements(Selection.referencedNames(preset))
+         ),
+    )
+    |> toEqual(Ok(["bash"]))
+  );
+});

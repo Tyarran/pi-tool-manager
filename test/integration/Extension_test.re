@@ -145,6 +145,45 @@ describe("commands", () => {
 });
 
 describe("guard", () => {
+  test("selects late tools matched by a pattern", () => {
+    let fake =
+      start(
+        ~settings=
+          Some(
+            settings(
+              ~baseTools={|["read", "echo", "count", "mcp__docs__*"]|},
+              (),
+            ),
+          ),
+        (),
+      );
+    FakePi.register(
+      fake,
+      FakePi.builtin("mcp__docs__search", "Search docs"),
+    );
+    FakePi.register(
+      fake,
+      FakePi.builtin("mcp__jira__search", "Search Jira"),
+    );
+    FakePi.startTurn(fake);
+    expect((
+      FakePi.active(fake),
+      FakePi.blockReason(fake, "mcp__docs__fetch"),
+      Option.is_some(FakePi.blockReason(fake, "mcp__jira__search")),
+    ))
+    |> toEqual((
+         [
+           "count",
+           "echo",
+           "mcp__docs__search",
+           "read",
+           "tool_call",
+           "tool_find",
+         ],
+         None,
+         true,
+       ));
+  });
   test("re-applies the selection when tools appear", () => {
     let fake =
       start(

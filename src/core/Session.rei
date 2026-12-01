@@ -5,11 +5,11 @@ type t = {
 
 let start: Config.t => t;
 
-let selection: (Config.t, t) => Names.Set.t;
+let selection: (Config.t, t, ~known: Names.Set.t) => Names.Set.t;
 
-let active: (Config.t, t) => Names.Set.t;
+let active: (Config.t, t, ~known: Names.Set.t) => Names.Set.t;
 
-let allows: (Config.t, t, string) => bool;
+let allows: (Config.t, t, ~known: Names.Set.t, string) => bool;
 
 let needsSync:
   (Config.t, t, ~known: Names.Set.t, ~active: Names.Set.t) => bool;
