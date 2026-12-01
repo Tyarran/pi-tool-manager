@@ -4,6 +4,7 @@ type t = {
   presets: Names.Map.t(Selection.preset),
   tools: list(CommandTool.Spec.t),
   strictIntent: bool,
+  policy: Policy.t,
 };
 
 let key: string;

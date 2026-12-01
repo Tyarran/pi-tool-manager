@@ -23,6 +23,7 @@ The extension reads the `pi-tool-manager` key from pi's settings: `~/.pi/agent/s
 | `presets` | object | Preset name → list of entries, described below. |
 | `defaultPreset` | string | Preset applied at session start. Without it, the base list is used. |
 | `tools` | object | [Command-line tools](command-tools.md) to register. |
+| `policies` / `presetPolicies` / `defaultPolicy` | object / object / string | Confirm or deny selected tools. See [Policies](#policies). |
 | `strictIntent` | boolean | Require every call to a selected tool to go through `tool_call`. See [strictIntent](how-it-works.md#strictintent). |
 | `inheritEnv` / `allowedEnv` | boolean / string[] | Default [environment](command-tools.md#tool-definition) of the command-line tools. |
 
@@ -59,3 +60,32 @@ Every entry can be a pattern where `*` matches any characters, for example to se
 - `+pattern` adds the matching tools, `-pattern` removes the selected tools it matches. Entries apply in order.
 - `/tool +pattern` fails when the pattern matches no registered tool; a pattern in the configuration may match nothing yet.
 - The selection reported by `/tool` and `/tool-preset` lists the tools the patterns currently match.
+
+## Policies
+
+A selected tool runs without asking by default. `policies` changes that for some tools, by name or [pattern](#patterns):
+
+```json
+{
+  "policies": {
+    "jj_git_push": "ask",
+    "mcp__palace__delete_*": "ask",
+    "bash": "deny"
+  },
+  "presetPolicies": {
+    "review": { "edit": "deny" }
+  },
+  "defaultPolicy": "allow"
+}
+```
+
+| Permission | Effect |
+|---|---|
+| `allow` | The tool runs. |
+| `ask` | pi asks you to confirm the call, showing the tool, its arguments and the intent of the `tool_call`. Without a user interface, for example in print mode, the call is blocked. |
+| `deny` | The call is blocked, even though the tool is selected. |
+
+- Policies only apply to selected tools: a tool outside the selection is always blocked.
+- An exact name wins over patterns. Among patterns, the longest one wins; with the same length, the strictest permission wins.
+- `presetPolicies` adds or overrides policies while a preset is active.
+- `defaultPolicy` applies to the tools no policy matches: `allow` (default), `ask`, `deny`, or `annotations`. With `annotations`, pi asks before running a tool unless it declares itself read-only, or neither destructive nor open-world, as MCP servers do through their tool annotations. These hints come from the tool's author and are not verified.

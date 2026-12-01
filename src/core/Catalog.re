@@ -82,6 +82,28 @@ let intentRequired = name =>
     Config.key,
   );
 
+let denied = name =>
+  Printf.sprintf("%s is denied by the tool policy (%s)", name, Config.key);
+
+let notApproved = name => Printf.sprintf("%s was not approved", name);
+
+let confirmationUnavailable = name =>
+  Printf.sprintf(
+    "%s needs a confirmation, which is not available without a user interface (%s)",
+    name,
+    Config.key,
+  );
+
+let confirmTitle = name => Printf.sprintf("Allow %s?", name);
+
+let confirmMessage = (~intent, ~arguments) =>
+  [
+    Option.map(intent => "Intent: " ++ intent, intent),
+    Some("Arguments: " ++ arguments),
+  ]
+  |> List.filter_map(Fun.id)
+  |> String.concat("\n");
+
 let blocked = name =>
   Printf.sprintf(
     "%s is not allowed by the active tool selection (%s)",

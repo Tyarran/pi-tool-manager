@@ -63,7 +63,7 @@ let execute = (pi, ~selection, id, params, signal, onUpdate, context) =>
   switch (check(pi, ~selection=selection(), params)) {
   | Error(message) => Js.Promise.resolve(PiTool.failure(message))
   | Ok () =>
-    Intent.during(id, () =>
+    Intent.during(id, ~intent=params.intent, () =>
       PiTool.executeTool(
         context,
         params.tool,

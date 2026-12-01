@@ -1,13 +1,15 @@
-let running = ref(Names.Set.empty);
+let running = ref(Names.Map.empty);
 
-let start = id => running := Names.Set.add(id, running^);
+let start = (id, intent) => running := Names.Map.add(id, intent, running^);
 
-let finish = id => running := Names.Set.remove(id, running^);
+let finish = id => running := Names.Map.remove(id, running^);
 
-let isRunning = id => Names.Set.mem(id, running^);
+let isRunning = id => Names.Map.mem(id, running^);
 
-let during = (id, run) => {
-  start(id);
+let of_ = id => Names.Map.find_opt(id, running^);
+
+let during = (id, ~intent, run) => {
+  start(id, intent);
   run()
   |> Js.Promise.then_(result => {
        finish(id);

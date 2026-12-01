@@ -19,4 +19,14 @@ let callDirectly: string => string;
 
 let intentRequired: string => string;
 
+let denied: string => string;
+
+let notApproved: string => string;
+
+let confirmationUnavailable: string => string;
+
+let confirmTitle: string => string;
+
+let confirmMessage: (~intent: option(string), ~arguments: string) => string;
+
 let blocked: string => string;

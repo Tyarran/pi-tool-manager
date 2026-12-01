@@ -9,6 +9,9 @@ type t = {
   handlers: Hashtbl.t(string, handler),
   commands: Hashtbl.t(string, Pi.command),
   mutable notifications: list((string, string)),
+  annotations: Hashtbl.t(string, Pi.annotations),
+  mutable answer: option(bool),
+  mutable confirmations: list((string, string)),
 };
 
 type api = {
@@ -21,7 +24,10 @@ type api = {
   registerTool: tool => unit,
 };
 
-type ui = {notify: (string, string) => unit};
+type ui = {
+  notify: (string, string) => unit,
+  confirm: (string, string) => Js.Promise.t(bool),
+};
 
 type toolContext = {
   cwd: string,
@@ -62,6 +68,11 @@ type eventHandler = (Js.Json.t, Pi.context) => Js.Undefined.t(Pi.block);
 
 external asHandler: handler => eventHandler = "%identity";
 
+type toolCallHandler =
+  (Pi.toolCall, Pi.context) => Js.Promise.t(Js.Undefined.t(Pi.block));
+
+external asToolCallHandler: handler => toolCallHandler = "%identity";
+
 let projectDirectory = "/tmp";
 
 let builtin = (~exposure=?, name, description) =>
@@ -98,6 +109,9 @@ let create = settings => {
     handlers: Hashtbl.create(8),
     commands: Hashtbl.create(4),
     notifications: [],
+    annotations: Hashtbl.create(4),
+    answer: None,
+    confirmations: [],
   };
   List.iter(
     (tool: tool) => Hashtbl.replace(fake.tools, tool.name, tool),
@@ -115,15 +129,25 @@ let register = (fake, tool: tool) => {
   };
 };
 
-let infoOf = (tool: tool) => {
+let infoWith = (~annotations=?, tool: tool) => {
   Pi.name: tool.name,
   description: tool.description,
   parameters: tool.parameters,
   namespace: None,
   exposure: Option.map(exposureName, tool.exposure),
+  annotations,
 };
 
-let isCallable = (tool: tool) => Pi.callable(infoOf(tool));
+let isCallable = (tool: tool) => Pi.callable(infoWith(tool));
+
+let infoOf = (fake, tool: tool) =>
+  infoWith(
+    ~annotations=?Hashtbl.find_opt(fake.annotations, tool.name),
+    tool,
+  );
+
+let annotate = (fake, name, annotations) =>
+  Hashtbl.replace(fake.annotations, name, annotations);
 
 let api = fake =>
   toPi({
@@ -131,7 +155,7 @@ let api = fake =>
     getAllTools: () =>
       Hashtbl.to_seq_values(fake.tools)
       |> List.of_seq
-      |> List.map(infoOf)
+      |> List.map(infoOf(fake))
       |> Array.of_list,
     getActiveTools: () => Array.of_list(Names.Set.elements(fake.active)),
     setActiveTools: names =>
@@ -152,7 +176,12 @@ let context = fake => {
     toUi({
       notify: (message, level) =>
         fake.notifications = fake.notifications @ [(level, message)],
+      confirm: (title, message) => {
+        fake.confirmations = fake.confirmations @ [(title, message)];
+        Js.Promise.resolve(Option.value(fake.answer, ~default=false));
+      },
     }),
+  hasUI: Option.is_some(fake.answer),
 };
 
 let emit = (fake, event, payload) =>
@@ -166,21 +195,35 @@ let startSession = fake => ignore(emit(fake, "session_start", Js.Json.null));
 
 let startTurn = fake => ignore(emit(fake, "turn_start", Js.Json.null));
 
-let blockReason = (~id="direct", ~parent=?, fake, toolName) =>
-  switch (
-    emit(
-      fake,
-      "tool_call",
-      toolCallEvent({
-        toolName,
-        toolCallId: id,
-        parentToolCallId: parent,
-      }),
-    )
-  ) {
-  | [block, ..._] => Some(block.reason)
-  | [] => None
-  };
+let emptyInput = Js.Json.object_(Js.Dict.empty());
+
+let blockReason = (~id="direct", ~parent=?, ~input=emptyInput, fake, toolName) =>
+  Hashtbl.find_all(fake.handlers, "tool_call")
+  |> List.rev
+  |> List.map(handler =>
+       asToolCallHandler(
+         handler,
+         {
+           toolName,
+           toolCallId: id,
+           parentToolCallId: parent,
+           input,
+         },
+         context(fake),
+       )
+     )
+  |> Array.of_list
+  |> Js.Promise.all
+  |> Js.Promise.then_(results =>
+       Js.Promise.resolve(
+         results
+         |> Array.to_list
+         |> List.find_map(result =>
+              Js.Undefined.toOption(result)
+              |> Option.map((block: Pi.block) => block.reason)
+            ),
+       )
+     );
 
 let runCommand = (fake, name, args) =>
   switch (Hashtbl.find_opt(fake.commands, name)) {
@@ -212,33 +255,33 @@ let rec toolContext = (fake, ~parent) =>
   })
 and executeNested = (fake, ~parent, name, args) => {
   let id = parent ++ "/1";
-  switch (
-    blockReason(~id, ~parent, fake, name),
-    Hashtbl.find_opt(fake.tools, name),
-  ) {
-  | (Some(reason), _) => Js.Promise.resolve(rejected(reason))
-  | (None, None) =>
-    Js.Promise.resolve(rejected("Tool " ++ name ++ " not found"))
-  | (None, Some(tool)) when !isCallable(tool) =>
-    Js.Promise.resolve(rejected("Tool " ++ name ++ " is not callable"))
-  | (None, Some(_)) when isInvalid(args) =>
-    Js.Promise.resolve(rejected("Validation failed"))
-  | (None, Some(tool)) =>
-    tool.execute(
-      id,
-      args,
-      Js.Nullable.null,
-      Js.Nullable.null,
-      toolContext(fake, ~parent=id),
-    )
-    |> Js.Promise.then_((result: PiTool.result) =>
-         Js.Promise.resolve({
-           PiTool.result,
-           isError: result.isError,
-           durationMs: Some(1.0),
-         })
-       )
-  };
+  blockReason(~id, ~parent, ~input=args, fake, name)
+  |> Js.Promise.then_(reason =>
+       switch (reason, Hashtbl.find_opt(fake.tools, name)) {
+       | (Some(reason), _) => Js.Promise.resolve(rejected(reason))
+       | (None, None) =>
+         Js.Promise.resolve(rejected("Tool " ++ name ++ " not found"))
+       | (None, Some(tool)) when !isCallable(tool) =>
+         Js.Promise.resolve(rejected("Tool " ++ name ++ " is not callable"))
+       | (None, Some(_)) when isInvalid(args) =>
+         Js.Promise.resolve(rejected("Validation failed"))
+       | (None, Some(tool)) =>
+         tool.execute(
+           id,
+           args,
+           Js.Nullable.null,
+           Js.Nullable.null,
+           toolContext(fake, ~parent=id),
+         )
+         |> Js.Promise.then_((result: PiTool.result) =>
+              Js.Promise.resolve({
+                PiTool.result,
+                isError: result.isError,
+                durationMs: Some(1.0),
+              })
+            )
+       }
+     );
 };
 
 let find = (fake, name) =>

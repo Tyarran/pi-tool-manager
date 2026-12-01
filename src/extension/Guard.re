@@ -33,11 +33,34 @@ let sync = pi =>
   | Invalid(_) => ()
   };
 
-let callable = (pi, name) =>
+type decision =
+  | Allowed
+  | Blocked(string)
+  | Confirm;
+
+let toolInfo = (pi, name) =>
   Pi.allTools(pi)
   |> Array.to_list
-  |> List.find_opt((tool: Pi.toolInfo) => tool.name == name)
-  |> Option.fold(~none=true, ~some=Pi.callable);
+  |> List.find_opt((tool: Pi.toolInfo) => tool.name == name);
+
+let callable = (pi, name) =>
+  Option.fold(~none=true, ~some=Pi.callable, toolInfo(pi, name));
+
+let noHints = {
+  Policy.readOnly: None,
+  destructive: None,
+  openWorld: None,
+};
+
+let hints = (pi, name) =>
+  switch (Option.bind(toolInfo(pi, name), tool => tool.annotations)) {
+  | Some(annotations) => {
+      Policy.readOnly: annotations.readOnlyHint,
+      destructive: annotations.destructiveHint,
+      openWorld: annotations.openWorldHint,
+    }
+  | None => noHints
+  };
 
 let bypassesIntent = (pi, call: Pi.toolCall) =>
   !Names.Set.mem(call.toolName, Proxy.tools)
@@ -50,7 +73,21 @@ let block = reason =>
     reason,
   });
 
-let check = (pi, call: Pi.toolCall) =>
+let permission = (pi, config: Config.t, session: Session.t, name) =>
+  switch (
+    Policy.decide(
+      config.policy,
+      ~preset=session.preset,
+      ~hints=hints(pi, name),
+      name,
+    )
+  ) {
+  | Allow => Allowed
+  | Ask => Confirm
+  | Deny => Blocked(Catalog.denied(name))
+  };
+
+let decide = (pi, call: Pi.toolCall) =>
   switch (State.get()) {
   | Active(config, session)
       when
@@ -61,16 +98,55 @@ let check = (pi, call: Pi.toolCall) =>
             ~known=knownTools(pi),
             call.toolName,
           ) =>
-    block(Catalog.blocked(call.toolName))
+    Blocked(Catalog.blocked(call.toolName))
   | Active(config, _) when config.strictIntent && bypassesIntent(pi, call) =>
-    block(Catalog.intentRequired(call.toolName))
+    Blocked(Catalog.intentRequired(call.toolName))
+  | Active(config, session) when !Names.Set.mem(call.toolName, Proxy.tools) =>
+    permission(pi, config, session, call.toolName)
   | Active(_)
   | NotConfigured
-  | Invalid(_) => Js.Undefined.empty
+  | Invalid(_) => Allowed
+  };
+
+let maxArgumentsLength = 500;
+
+let summarize = json => {
+  let text = Js.Json.stringify(json);
+  String.length(text) > maxArgumentsLength
+    ? String.sub(text, 0, maxArgumentsLength) ++ "…" : text;
+};
+
+let confirm = (call: Pi.toolCall, context: Pi.context) =>
+  if (context.hasUI) {
+    Pi.confirm(
+      context.ui,
+      Catalog.confirmTitle(call.toolName),
+      Catalog.confirmMessage(
+        ~intent=Option.bind(call.parentToolCallId, Intent.of_),
+        ~arguments=summarize(call.input),
+      ),
+    )
+    |> Js.Promise.then_(approved =>
+         Js.Promise.resolve(
+           approved
+             ? Js.Undefined.empty : block(Catalog.notApproved(call.toolName)),
+         )
+       );
+  } else {
+    Js.Promise.resolve(
+      block(Catalog.confirmationUnavailable(call.toolName)),
+    );
+  };
+
+let check = (pi, call, context) =>
+  switch (decide(pi, call)) {
+  | Allowed => Js.Promise.resolve(Js.Undefined.empty)
+  | Blocked(reason) => Js.Promise.resolve(block(reason))
+  | Confirm => confirm(call, context)
   };
 
 let register = pi => {
   Pi.onBeforeAgentStart(pi, (_event, _context) => sync(pi));
   Pi.onTurnStart(pi, (_event, _context) => sync(pi));
-  Pi.onToolCall(pi, (call, _context) => check(pi, call));
+  Pi.onToolCall(pi, (call, context) => check(pi, call, context));
 };

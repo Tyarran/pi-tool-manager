@@ -5,6 +5,7 @@ type ui;
 type context = {
   cwd: string,
   ui,
+  hasUI: bool,
 };
 
 type level = [
@@ -19,12 +20,19 @@ type namespace = {
   instructions: option(string),
 };
 
+type annotations = {
+  readOnlyHint: option(bool),
+  destructiveHint: option(bool),
+  openWorldHint: option(bool),
+};
+
 type toolInfo = {
   name: string,
   description: string,
   parameters: Js.Json.t,
   namespace: option(namespace),
   exposure: option(string),
+  annotations: option(annotations),
 };
 
 type command = {
@@ -36,6 +44,7 @@ type toolCall = {
   toolName: string,
   toolCallId: string,
   parentToolCallId: option(string),
+  input: Js.Json.t,
 };
 
 type block = {
@@ -44,6 +53,8 @@ type block = {
 };
 
 let callable: toolInfo => bool;
+
+let confirm: (ui, string, string) => Js.Promise.t(bool);
 
 let notify: (ui, string, level) => unit;
 
@@ -65,4 +76,5 @@ let onBeforeAgentStart: (api, (Js.Json.t, context) => unit) => unit;
 
 let onTurnStart: (api, (Js.Json.t, context) => unit) => unit;
 
-let onToolCall: (api, (toolCall, context) => Js.Undefined.t(block)) => unit;
+let onToolCall:
+  (api, (toolCall, context) => Js.Promise.t(Js.Undefined.t(block))) => unit;

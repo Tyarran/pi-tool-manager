@@ -151,8 +151,14 @@ describe("commands", () => {
   );
 });
 
+let expectReason = (expected, reason) =>
+  reason
+  |> Js.Promise.then_(reason =>
+       Js.Promise.resolve(expect(reason) |> toEqual(expected))
+     );
+
 describe("guard", () => {
-  test("selects late tools matched by a pattern", () => {
+  testPromise("selects late tools matched by a pattern", () => {
     let fake =
       start(
         ~settings=
@@ -173,23 +179,27 @@ describe("guard", () => {
       FakePi.builtin("mcp__jira__search", "Search Jira"),
     );
     FakePi.startTurn(fake);
-    expect((
-      FakePi.active(fake),
+    Js.Promise.all2((
       FakePi.blockReason(fake, "mcp__docs__fetch"),
-      Option.is_some(FakePi.blockReason(fake, "mcp__jira__search")),
+      FakePi.blockReason(fake, "mcp__jira__search"),
     ))
-    |> toEqual((
-         [
-           "count",
-           "echo",
-           "mcp__docs__search",
-           "read",
-           "tool_call",
-           "tool_find",
-         ],
-         None,
-         true,
-       ));
+    |> Js.Promise.then_(((docs, jira)) =>
+         Js.Promise.resolve(
+           expect((FakePi.active(fake), docs, Option.is_some(jira)))
+           |> toEqual((
+                [
+                  "count",
+                  "echo",
+                  "mcp__docs__search",
+                  "read",
+                  "tool_call",
+                  "tool_find",
+                ],
+                None,
+                true,
+              )),
+         )
+       );
   });
   test("re-applies the selection when tools appear", () => {
     let fake =
@@ -218,8 +228,11 @@ describe("guard", () => {
        ]);
   });
 
-  testAll(
-    "blocks calls outside the selection",
+  List.iter(
+    ((tool, expected)) =>
+      testPromise("blocks calls outside the selection: " ++ tool, () =>
+        FakePi.blockReason(start(), tool) |> expectReason(expected)
+      ),
     [
       (
         "bash",
@@ -230,8 +243,6 @@ describe("guard", () => {
       ("read", None),
       ("tool_find", None),
     ],
-    ((tool, expected)) =>
-    expect(FakePi.blockReason(start(), tool)) |> toEqual(expected)
   );
 });
 
@@ -463,8 +474,13 @@ describe("strictIntent", () => {
     fake;
   };
 
-  testAll(
-    "blocks selected tools called without tool_call",
+  List.iter(
+    ((parent, tool, expected)) =>
+      testPromise(
+        "blocks selected tools called without tool_call: " ++ tool, () =>
+        FakePi.blockReason(~parent?, startStrict(), tool)
+        |> expectReason(expected)
+      ),
     [
       (
         None,
@@ -484,9 +500,6 @@ describe("strictIntent", () => {
       (None, "tool_find", None),
       (None, "ask", None),
     ],
-    ((parent, tool, expected)) =>
-    expect(FakePi.blockReason(~parent?, startStrict(), tool))
-    |> toEqual(expected)
   );
 
   testPromise("runs the tools called through tool_call", () =>
@@ -500,14 +513,99 @@ describe("strictIntent", () => {
     let fake = startStrict();
     callThroughProxy(fake, ~tool="read", ())
     |> Js.Promise.then_(_ =>
+         FakePi.blockReason(~parent="call", fake, "read")
+         |> expectReason(
+              Some(
+                "read must be called through tool_call with an intent (strictIntent, pi-tool-manager)",
+              ),
+            )
+       );
+  });
+});
+
+describe("policies", () => {
+  let startWithPolicies = (~answer=?, ()) => {
+    let fake =
+      start(
+        ~settings=
+          Some(
+            {|{
+  "baseTools": ["read", "edit", "bash"],
+  "presets": {"review": ["-bash"]},
+  "policies": {"bash": "deny", "edit": "ask"},
+  "presetPolicies": {"review": {"edit": "deny"}}
+}|},
+          ),
+        (),
+      );
+    fake.answer = answer;
+    fake;
+  };
+
+  testPromise("blocks denied tools", () =>
+    callThroughProxy(startWithPolicies(), ~tool="bash", ())
+    |> Js.Promise.then_(text =>
          Js.Promise.resolve(
-           expect(FakePi.blockReason(~parent="call", fake, "read"))
-           |> toEqual(
-                Some(
-                  "read must be called through tool_call with an intent (strictIntent, pi-tool-manager)",
-                ),
+           expect(text)
+           |> toContainString(
+                "bash is denied by the tool policy (pi-tool-manager)",
               ),
          )
+       )
+  );
+
+  testPromise("asks before running a tool, with the intent", () => {
+    let fake = startWithPolicies(~answer=true, ());
+    callThroughProxy(
+      fake,
+      ~tool="edit",
+      ~intent="Fix the typo",
+      ~arguments={|{"path": "a"}|},
+      (),
+    )
+    |> Js.Promise.then_(text =>
+         Js.Promise.resolve(
+           expect((text, fake.confirmations))
+           |> toEqual((
+                "ran edit",
+                [
+                  (
+                    "Allow edit?",
+                    "Intent: Fix the typo\nArguments: {\"path\":\"a\"}",
+                  ),
+                ],
+              )),
+         )
+       );
+  });
+
+  testPromise("blocks a tool the user refuses", () =>
+    callThroughProxy(startWithPolicies(~answer=false, ()), ~tool="edit", ())
+    |> Js.Promise.then_(text =>
+         Js.Promise.resolve(
+           expect(text) |> toContainString("edit was not approved"),
+         )
+       )
+  );
+
+  testPromise("blocks tools to confirm without a user interface", () =>
+    callThroughProxy(startWithPolicies(), ~tool="edit", ())
+    |> Js.Promise.then_(text =>
+         Js.Promise.resolve(
+           expect(text)
+           |> toContainString(
+                "edit needs a confirmation, which is not available without a user interface (pi-tool-manager)",
+              ),
+         )
+       )
+  );
+
+  testPromise("applies the policies of the active preset", () => {
+    let fake = startWithPolicies(~answer=true, ());
+    FakePi.runCommand(fake, "tool-preset", "review");
+    FakePi.blockReason(fake, "edit")
+    |> expectReason(
+         Some("edit is denied by the tool policy (pi-tool-manager)"),
        );
   });
 });

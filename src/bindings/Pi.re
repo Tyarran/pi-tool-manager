@@ -5,6 +5,7 @@ type ui;
 type context = {
   cwd: string,
   ui,
+  hasUI: bool,
 };
 
 type level = [
@@ -19,12 +20,19 @@ type namespace = {
   instructions: option(string),
 };
 
+type annotations = {
+  readOnlyHint: option(bool),
+  destructiveHint: option(bool),
+  openWorldHint: option(bool),
+};
+
 type toolInfo = {
   name: string,
   description: string,
   parameters: Js.Json.t,
   namespace: option(namespace),
   exposure: option(string),
+  annotations: option(annotations),
 };
 
 type command = {
@@ -36,6 +44,7 @@ type toolCall = {
   toolName: string,
   toolCallId: string,
   parentToolCallId: option(string),
+  input: Js.Json.t,
 };
 
 type block = {
@@ -50,6 +59,9 @@ let callable = (tool: toolInfo) =>
   | Some(_)
   | None => true
   };
+
+[@mel.send]
+external confirm: (ui, string, string) => Js.Promise.t(bool) = "confirm";
 
 [@mel.send] external notify: (ui, string, level) => unit = "notify";
 
@@ -89,7 +101,7 @@ external onToolCall:
   (
     api,
     [@mel.as "tool_call"] _,
-    (toolCall, context) => Js.Undefined.t(block)
+    (toolCall, context) => Js.Promise.t(Js.Undefined.t(block))
   ) =>
   unit =
   "on";
