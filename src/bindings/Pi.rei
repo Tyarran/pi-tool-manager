@@ -17,12 +17,6 @@ type level = [
   | `error
 ];
 
-type namespace = {
-  name: string,
-  description: option(string),
-  instructions: option(string),
-};
-
 type annotations = {
   readOnlyHint: option(bool),
   destructiveHint: option(bool),
@@ -31,9 +25,7 @@ type annotations = {
 
 type toolInfo = {
   name: string,
-  description: string,
   parameters: Js.Json.t,
-  namespace: option(namespace),
   exposure: option(string),
   annotations: option(annotations),
 };
@@ -50,10 +42,14 @@ type toolCall = {
   input: Js.Json.t,
 };
 
-type toolResult = {
+type toolExecutionEnd = {
   toolCallId: string,
   isError: bool,
 };
+
+type transcript = {messages: array(Js.Json.t)};
+
+type finalized = {message: Js.Json.t};
 
 type exposure =
   | Direct
@@ -71,7 +67,19 @@ let exposureOf: toolInfo => option(exposure);
 
 let sessionId: sessionManager => string;
 
-let onToolResult: (api, (toolResult, context) => unit) => unit;
+let branch: sessionManager => array(Js.Json.t);
+
+let appendEntry: (api, string, Js.Json.t) => unit;
+
+let onToolExecutionEnd: (api, (toolExecutionEnd, context) => unit) => unit;
+
+let onTurnEnd: (api, (Js.Json.t, context) => unit) => unit;
+
+let onContextWithSystem:
+  (api, (transcript, context) => Js.Undefined.t(transcript)) => unit;
+
+let onMessageEnd:
+  (api, (finalized, context) => Js.Undefined.t(finalized)) => unit;
 
 let confirm: (ui, string, string) => Js.Promise.t(bool);
 

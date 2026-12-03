@@ -12,6 +12,8 @@ type t = {
   annotations: Hashtbl.t(string, Pi.annotations),
   mutable answer: option(bool),
   mutable confirmations: list((string, string)),
+  mutable entries: list(Js.Json.t),
+  mutable sessionId: string,
 };
 
 type api = {
@@ -22,6 +24,7 @@ type api = {
   on: (string, handler) => unit,
   registerCommand: (string, Pi.command) => unit,
   registerTool: tool => unit,
+  appendEntry: (string, Js.Json.t) => unit,
 };
 
 type ui = {
@@ -29,45 +32,14 @@ type ui = {
   confirm: (string, string) => Js.Promise.t(bool),
 };
 
-type sessionManager = {getSessionId: unit => string};
+type sessionManager = {
+  getSessionId: unit => string,
+  getBranch: unit => array(Js.Json.t),
+};
 
 type toolContext = {
   cwd: string,
-  executeTool:
-    (string, Js.Json.t, PiTool.executeOptions) => Js.Promise.t(PiTool.outcome),
-};
-
-type theme = {
-  fg: (string, string) => string,
-  bold: string => string,
-};
-
-type loadout = {
-  declared: array(PiTool.declared),
-  callable: array(PiTool.declared),
-  getPromptGuidelines: string => array(string),
-};
-
-type renderedNode = {
-  text: Js.Undefined.t(string),
-  children: Js.Undefined.t(array(PiTui.component)),
-};
-
-type renderContext = {
-  args: Js.Json.t,
-  cwd: string,
-  state: Js.Json.t,
-  lastComponent: option(PiTui.component),
-};
-
-type renderOptions = {
-  expanded: bool,
-  isPartial: bool,
-};
-
-type renderedResult = {
-  content: array(PiTool.content),
-  details: Js.Json.t,
+  executeTool: (string, Js.Json.t, Js.Json.t) => Js.Promise.t(PiTool.result),
 };
 
 type textContent = {
@@ -84,37 +56,17 @@ external toUi: ui => Pi.ui = "%identity";
 
 external toSessionManager: sessionManager => Pi.sessionManager = "%identity";
 
-external toolResultEvent: Pi.toolResult => Js.Json.t = "%identity";
-
 external toToolContext: toolContext => PiTool.context = "%identity";
-
-external toTheme: theme => PiTui.theme = "%identity";
-
-external toLoadout: loadout => PiTool.loadout = "%identity";
 
 external exposureName: PiTool.exposure => string = "%identity";
 
-external renderedNode: PiTui.component => renderedNode = "%identity";
+type eventHandler('event, 'result) = ('event, Pi.context) => 'result;
 
-external toRenderContext: renderContext => PiTool.renderContext = "%identity";
-
-external toRenderOptions: renderOptions => PiTool.renderOptions = "%identity";
-
-external toRenderedResult: renderedResult => PiTool.renderedResult =
-  "%identity";
-
-type eventHandler = (Js.Json.t, Pi.context) => Js.Undefined.t(Pi.block);
-
-external asHandler: handler => eventHandler = "%identity";
-
-type toolCallHandler =
-  (Pi.toolCall, Pi.context) => Js.Promise.t(Js.Undefined.t(Pi.block));
-
-external asToolCallHandler: handler => toolCallHandler = "%identity";
+external asHandler: handler => eventHandler('event, 'result) = "%identity";
 
 let projectDirectory = "/tmp";
 
-let builtin = (~exposure=?, name, description) =>
+let builtin = (~exposure=?, ~parameters=?, name, description) =>
   PiTool.define(
     ~name,
     ~label=name,
@@ -122,10 +74,16 @@ let builtin = (~exposure=?, name, description) =>
     ~exposure?,
     ~parameters=
       Js.Json.parseExn(
-        {|{"type": "object", "properties": {"path": {"type": "string"}}}|},
+        Option.value(
+          parameters,
+          ~default=
+            {|{"type": "object", "properties": {"path": {"type": "string"}}}|},
+        ),
       ),
-    (_id, _args, _signal, _onUpdate, _context) =>
-    Js.Promise.resolve(PiTool.success("ran " ++ name))
+    (_id, args, _signal, _onUpdate, _context) =>
+    Js.Promise.resolve(
+      PiTool.success("ran " ++ name ++ " " ++ Js.Json.stringify(args)),
+    )
   );
 
 let builtins = [
@@ -151,6 +109,8 @@ let create = settings => {
     annotations: Hashtbl.create(4),
     answer: None,
     confirmations: [],
+    entries: [],
+    sessionId: "session-1",
   };
   List.iter(
     (tool: tool) => Hashtbl.replace(fake.tools, tool.name, tool),
@@ -170,9 +130,7 @@ let register = (fake, tool: tool) => {
 
 let infoWith = (~annotations=?, tool: tool) => {
   Pi.name: tool.name,
-  description: tool.description,
   parameters: tool.parameters,
-  namespace: None,
   exposure: Option.map(exposureName, tool.exposure),
   annotations,
 };
@@ -187,6 +145,15 @@ let infoOf = (fake, tool: tool) =>
 
 let annotate = (fake, name, annotations) =>
   Hashtbl.replace(fake.annotations, name, annotations);
+
+let customEntry = (customType, data) =>
+  Js.Json.object_(
+    Js.Dict.fromList([
+      ("type", Js.Json.string("custom")),
+      ("customType", Js.Json.string(customType)),
+      ("data", data),
+    ]),
+  );
 
 let api = fake =>
   toPi({
@@ -207,6 +174,8 @@ let api = fake =>
     registerCommand: (name, command) =>
       Hashtbl.replace(fake.commands, name, command),
     registerTool: register(fake),
+    appendEntry: (customType, data) =>
+      fake.entries = fake.entries @ [customEntry(customType, data)],
   });
 
 let context = fake => {
@@ -221,30 +190,74 @@ let context = fake => {
       },
     }),
   hasUI: Option.is_some(fake.answer),
-  sessionManager: toSessionManager({ getSessionId: () => "session-1" }),
+  sessionManager:
+    toSessionManager({
+      getSessionId: () => fake.sessionId,
+      getBranch: () => Array.of_list(fake.entries),
+    }),
 };
 
-let emit = (fake, event, payload) =>
-  Hashtbl.find_all(fake.handlers, event)
-  |> List.rev
-  |> List.iter(handler =>
-       ignore(asHandler(handler, payload, context(fake)))
-     );
+let handlers = (fake, event) =>
+  Hashtbl.find_all(fake.handlers, event) |> List.rev |> List.map(asHandler);
 
-let startSession = fake => emit(fake, "session_start", Js.Json.null);
+let emit = (fake, event, payload) =>
+  List.iter(
+    handler => ignore(handler(payload, context(fake))),
+    handlers(fake, event),
+  );
+
+let startSession = (~sessionId="session-1", fake) => {
+  fake.sessionId = sessionId;
+  emit(fake, "session_start", Js.Json.null);
+};
 
 let startTurn = fake => emit(fake, "turn_start", Js.Json.null);
+
+let endTurn = fake => emit(fake, "turn_end", Js.Json.null);
+
+let transform = (fake, event, field, initial) =>
+  List.fold_left(
+    (current, handler) =>
+      switch (
+        Js.Undefined.toOption(
+          handler(
+            Js.Json.object_(Js.Dict.fromList([(field, current)])),
+            context(fake),
+          ),
+        )
+      ) {
+      | Some(result) =>
+        Option.value(
+          Option.bind(Js.Json.decodeObject(result), result =>
+            Js.Dict.get(result, field)
+          ),
+          ~default=current,
+        )
+      | None => current
+      },
+    initial,
+    handlers(fake, event),
+  );
+
+let project = (fake, messages) =>
+  transform(
+    fake,
+    "context_with_system",
+    "messages",
+    Js.Json.parseExn(messages),
+  );
+
+let finalize = (fake, message) =>
+  transform(fake, "message_end", "message", message);
 
 let emptyInput = Js.Json.object_(Js.Dict.empty());
 
 let blockReason = (~id="direct", ~parent=?, ~input=emptyInput, fake, toolName) =>
-  Hashtbl.find_all(fake.handlers, "tool_call")
-  |> List.rev
+  handlers(fake, "tool_call")
   |> List.map(handler =>
-       asToolCallHandler(
-         handler,
+       handler(
          {
-           toolName,
+           Pi.toolName,
            toolCallId: id,
            parentToolCallId: parent,
            input,
@@ -271,21 +284,17 @@ let runCommand = (fake, name, args) =>
   | None => failwith("unknown command " ++ name)
   };
 
-let rejected = message => {
-  PiTool.result: PiTool.failure(message),
-  isError: true,
-  durationMs: None,
+let ended = (fake, id, result: PiTool.result) => {
+  emit(
+    fake,
+    "tool_execution_end",
+    {
+      Pi.toolCallId: id,
+      isError: result.isError,
+    },
+  );
+  Js.Promise.resolve(result);
 };
-
-let isInvalid = args =>
-  switch (
-    Option.bind(Js.Json.decodeObject(args), fields =>
-      Js.Dict.get(fields, "invalid")
-    )
-  ) {
-  | Some(_) => true
-  | None => false
-  };
 
 let rec toolContext = (fake, ~parent) =>
   toToolContext({
@@ -293,61 +302,52 @@ let rec toolContext = (fake, ~parent) =>
     executeTool: (name, args, _options) =>
       executeNested(fake, ~parent, name, args),
   })
-and executeNested = (fake, ~parent, name, args) => {
-  let id = parent ++ "/1";
-  blockReason(~id, ~parent, ~input=args, fake, name)
-  |> Js.Promise.then_(reason =>
-       switch (reason, Hashtbl.find_opt(fake.tools, name)) {
-       | (Some(reason), _) => Js.Promise.resolve(rejected(reason))
-       | (None, None) =>
-         Js.Promise.resolve(rejected("Tool " ++ name ++ " not found"))
-       | (None, Some(tool)) when !isCallable(tool) =>
-         Js.Promise.resolve(rejected("Tool " ++ name ++ " is not callable"))
-       | (None, Some(_)) when isInvalid(args) =>
-         Js.Promise.resolve(rejected("Validation failed"))
-       | (None, Some(tool)) =>
-         tool.execute(
-           id,
-           args,
-           Js.Nullable.null,
-           Js.Nullable.null,
-           toolContext(fake, ~parent=id),
-         )
-         |> Js.Promise.then_((result: PiTool.result) => {
-              emit(
-                fake,
-                "tool_result",
-                toolResultEvent({
-                  toolCallId: id,
-                  isError: result.isError,
-                }),
-              );
-              Js.Promise.resolve({
-                PiTool.result,
-                isError: result.isError,
-                durationMs: Some(1.0),
-              });
-            })
-       }
-     );
-};
-
-let find = (fake, name) =>
+and run = (fake, ~id, ~parent=?, ~available, name, args) =>
   switch (Hashtbl.find_opt(fake.tools, name)) {
-  | Some(tool) => tool
-  | None => failwith("unknown tool " ++ name)
-  };
+  | Some(tool) when available(tool) =>
+    blockReason(~id, ~parent?, ~input=args, fake, name)
+    |> Js.Promise.then_(reason =>
+         switch (reason) {
+         | Some(reason) => Js.Promise.resolve(PiTool.failure(reason))
+         | None =>
+           tool.execute(
+             id,
+             args,
+             Js.Nullable.null,
+             Js.Nullable.null,
+             toolContext(fake, ~parent=id),
+           )
+         }
+       )
+    |> Js.Promise.then_(ended(fake, id))
+  | Some(_)
+  | None => ended(fake, id, PiTool.failure("Tool " ++ name ++ " not found"))
+  }
+and executeNested = (fake, ~parent, name, args) =>
+  run(fake, ~id=parent ++ "/1", ~parent, ~available=isCallable, name, args);
 
-let call = (~id="call", fake, name, args) =>
-  find(fake, name).execute(
-    id,
-    Js.Json.parseExn(args),
-    Js.Nullable.null,
-    Js.Nullable.null,
-    toolContext(fake, ~parent=id),
+let toolCallBlock = ((id, name, arguments)) =>
+  Js.Json.object_(
+    Js.Dict.fromList([
+      ("type", Js.Json.string("toolCall")),
+      ("id", Js.Json.string(id)),
+      ("name", Js.Json.string(name)),
+      ("arguments", Js.Json.parseExn(arguments)),
+    ]),
   );
 
-let active = fake => Names.Set.elements(fake.active);
+let assistantMessage = calls =>
+  Js.Json.object_(
+    Js.Dict.fromList([
+      ("role", Js.Json.string("assistant")),
+      (
+        "content",
+        Js.Json.array(Array.of_list(List.map(toolCallBlock, calls))),
+      ),
+      ("provider", Js.Json.string("fake")),
+      ("stopReason", Js.Json.string("toolUse")),
+    ]),
+  );
 
 let text = (result: PiTool.result) =>
   result.content
@@ -358,84 +358,45 @@ let text = (result: PiTool.result) =>
      )
   |> String.concat("\n");
 
-let theme =
-  toTheme({
-    fg: (color, text) => Printf.sprintf("<%s>%s", color, text),
-    bold: text => "*" ++ text ++ "*",
-  });
-
-let rec renderedLines = component => {
-  let node = renderedNode(component);
-  switch (
-    Js.Undefined.toOption(node.text),
-    Js.Undefined.toOption(node.children),
-  ) {
-  | (Some(text), _) => [text]
-  | (None, Some(children)) =>
-    children |> Array.to_list |> List.concat_map(renderedLines)
-  | (None, None) => []
-  };
+let respond = (fake, calls) => {
+  let message = finalize(fake, assistantMessage(calls));
+  let isActive = (tool: tool) => Names.Set.mem(tool.name, fake.active);
+  Transcript.toolCalls(message)
+  |> List.fold_left(
+       (previous, call: Transcript.toolCall) =>
+         previous
+         |> Js.Promise.then_(texts =>
+              run(
+                fake,
+                ~id=call.id,
+                ~available=isActive,
+                call.name,
+                call.arguments,
+              )
+              |> Js.Promise.then_(result =>
+                   Js.Promise.resolve(texts @ [text(result)])
+                 )
+            ),
+       Js.Promise.resolve([]),
+     )
+  |> Js.Promise.then_(texts => {
+       endTurn(fake);
+       Js.Promise.resolve((message, texts));
+     });
 };
 
-let rendererState = () => Js.Json.object_(Js.Dict.empty());
-
-let renderContext = (~state, args) =>
-  toRenderContext({
-    args,
-    cwd: projectDirectory,
-    state,
-    lastComponent: None,
-  });
-
-let renderCall = (~state=rendererState(), fake, args) => {
-  let args = Js.Json.parseExn(args);
-  switch (find(fake, "tool_call").renderCall) {
-  | Some(render) =>
-    renderedLines(render(args, theme, renderContext(~state, args)))
-  | None => failwith("tool_call must render its calls")
-  };
+let call = (~id="call", ~intent="Check the behavior", fake, name, args) => {
+  let arguments =
+    switch (Js.Json.decodeObject(Js.Json.parseExn(args))) {
+    | Some(fields) =>
+      Js.Dict.set(fields, Intent.parameter, Js.Json.string(intent));
+      Js.Json.stringify(Js.Json.object_(fields));
+    | None => args
+    };
+  respond(fake, [(id, name, arguments)])
+  |> Js.Promise.then_(((_, texts)) =>
+       Js.Promise.resolve(String.concat("\n", texts))
+     );
 };
 
-let renderResult = (~state=rendererState(), fake, ~details, args) =>
-  switch (find(fake, "tool_call").renderResult) {
-  | Some(render) =>
-    renderedLines(
-      render(
-        toRenderedResult({
-          content: [||],
-          details: Js.Json.parseExn(details),
-        }),
-        toRenderOptions({
-          expanded: true,
-          isPartial: false,
-        }),
-        theme,
-        renderContext(~state, Js.Json.parseExn(args)),
-      ),
-    )
-  | None => failwith("tool_call must render its results")
-  };
-
-let prepareLoadout = (fake, name, loadout) =>
-  switch (find(fake, name).prepareLoadout) {
-  | Some(prepare) => prepare(loadout)
-  | None => failwith(name ++ " must prepare the loadout")
-  };
-
-let description = (changes: PiTool.loadoutChanges, name) =>
-  Option.value(Js.Dict.get(changes.descriptions, name), ~default="");
-
-let loadout = (~guidelines, ~notCallable=[], declared) =>
-  toLoadout({
-    declared: Array.of_list(declared),
-    callable:
-      declared
-      |> List.filter((tool: PiTool.declared) =>
-           !List.mem(tool.name, notCallable)
-         )
-      |> Array.of_list,
-    getPromptGuidelines: name =>
-      Array.of_list(
-        Option.value(List.assoc_opt(name, guidelines), ~default=[]),
-      ),
-  });
+let active = fake => Names.Set.elements(fake.active);

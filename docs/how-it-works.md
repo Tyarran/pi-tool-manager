@@ -4,33 +4,32 @@
 
 The **selection** is the set of tools the agent may use. It is the `baseTools` list, modified by the active preset, then by the `/tool` adjustments of the session. See [Selection and presets](configuration.md).
 
-## Two tools for the agent
+## Native tools with an intent
 
-The agent only sees two tools:
+The agent calls the selected tools directly, with their own names and parameters: pi validates, runs and draws them as usual, so an `edit` shows its diff, a `bash` its output as it runs, and the renderers of other extensions and MCP tools apply.
 
-- `tool_call` runs a tool of the selection. It takes the name of the tool, its arguments, and a mandatory `intent`: a short sentence explaining why the agent calls it. The intent stays in the session history next to the call.
-- `tool_find` searches the selection by keywords and returns the description and the parameter schema of the matches, so the agent knows how to call them.
+Each selected tool is presented to the model with one more required parameter, `_intent`: a short sentence explaining why the call is necessary. The extension handles it around pi, without wrapping any tool:
 
-Both are also callable from other tools, so a `codemode` script can call `tools.tool_call(...)` and `tools.tool_find(...)`. Neither can call the other through `tool_call`.
+1. Before each request, the declarations sent to the model get the `_intent` parameter. The schemas registered in pi do not change.
+2. When the answer of the model is complete, the extension takes `_intent` out of each tool call and records it for the id of that call. pi then validates and runs the call with the original arguments only.
+3. Before a call runs, the extension checks its intent, then the selection and the policies. A call without an intent, with an empty one or with one that is not a string is blocked with a message telling the model how to fix it.
+4. The intents are saved in the session as custom entries. Each request puts them back into the tool calls of the history, so the model sees the calls as it wrote them, after a `/resume`, a `/fork` or a `/tree` too. A call that had no intent never gets one.
 
-### Display
+An intent is what the model claims, not a proof: it never bypasses the selection, a policy or a confirmation.
 
-A `tool_call` to one of pi's built-in tools (`read`, `bash`, `powershell`, `edit`, `write`, `grep`, `find`, `ls`) is drawn by pi's renderer of that tool, under a line with the intent: an `edit` shows its diff, a `bash` its output as it runs. Extensions that redraw built-in tools, such as pi-pigment, do not apply to these calls. Other tools, such as MCP tools or the tools of other extensions, keep a summary of the tool, the intent and the arguments, and the plain text of their result: pi gives extensions no access to their renderers.
+Some tools cannot take the parameter without changing the meaning of their schema: a tool that already has an `_intent` parameter, or whose parameters are not a plain object schema (`$ref`, `anyOf`, `oneOf`, `allOf`, `not`, `if`, `propertyNames`, a `patternProperties` that matches `_intent`, and so on). They keep their schema and run without an intent; the extension reports each of them once per session. `minProperties` and `maxProperties` are raised by one, so they still count the other parameters only.
 
-The selected tools stay active so that `tool_call` can reach them, but their declarations are hidden from the model. The description of `tool_call` lists them with their guidelines. When a call is rejected before running, for example because of invalid arguments, the result includes the expected parameter schema so the agent can correct itself.
-
-Selected tools that other tools cannot call, such as `model-only` tools that ask the user or orchestrate other tools, keep their declaration: the agent calls them directly, and neither `tool_call` nor `tool_find` lists them.
+While the model is still writing a call, pi draws it with its raw arguments, `_intent` included; renderers ignore the extra field.
 
 ## A strict whitelist
 
-Any tool outside the selection is blocked, including calls made indirectly from `codemode` scripts or loaded by `tool_search`. Before every turn, the extension checks the active tools again: tools that registered late, such as the tools of an MCP server that connected after the session started, are enabled when they are selected and disabled otherwise.
+Only the selected tools are active, so only they are declared to the model. Any other tool is blocked, including calls made indirectly from `codemode` scripts or loaded by `tool_search`. Before every turn, the extension checks the active tools again: tools that registered late, such as the tools of an MCP server that connected after the session started, are enabled when they are selected and disabled otherwise.
 
-## strictIntent
+## Calls made by other tools
 
-By default, the intent is only recorded for calls made through `tool_call`: a `codemode` script, for example, can call a selected tool without one. Set `"strictIntent": true` to block every call to a selected tool that does not come from a running `tool_call`.
+A tool can call other tools through `ctx.executeTool()`, as a `codemode` script does. These nested calls never go through the model, so they carry no `_intent` of their own. They inherit the intent of the call that made them: a `codemode` call with the intent "List the failing tests" passes it to each tool its script calls. The audit log marks such intents as `inherited`.
 
-- `tool_call` and `tool_find` stay available, as well as selected tools that `tool_call` cannot run, such as `model-only` tools.
-- `codemode` scripts can no longer call the selected tools directly: they call them through `tools.tool_call({ tool, arguments, intent })`, and find them with `tools.tool_find({ query })`.
+By default, a nested call without an intent to inherit still runs, subject to the selection and the policies. Set `"strictIntent": true` to block it: every call to a selected tool then traces back to an intent the model declared.
 
 ## Audit log
 
@@ -43,16 +42,16 @@ Set `audit` to record every call to a selected tool, and every change of selecti
 | Key | Default | Description |
 |---|---|---|
 | `file` | — | Required. Relative paths are resolved from the project directory, `~` is the home directory. |
-| `arguments` | `false` | Also record the arguments of each call. They may contain secrets. |
+| `arguments` | `false` | Also record the arguments of each call, without `_intent`. They may contain secrets. |
 
 A call is recorded when it ends, or as soon as it is blocked:
 
 ```json
-{"timestamp":"2026-12-01T12:00:00.000Z","sessionId":"…","type":"tool_call","tool":"jj_describe","toolCallId":"…","parentToolCallId":"…","intent":"Document the fix","preset":"code","decision":"allowed","reason":null,"durationMs":42,"status":"success"}
+{"timestamp":"2026-12-01T12:00:00.000Z","sessionId":"…","type":"tool_call","tool":"jj_describe","toolCallId":"…","parentToolCallId":null,"intent":"Document the fix","intentSource":"declared","preset":"code","decision":"allowed","reason":null,"durationMs":42,"status":"success"}
 ```
 
 - `decision` is `allowed`, `approved` (confirmed by you) or `blocked`, with the `reason` of the block: outside the selection, denied by a policy, refused confirmation, or missing intent.
-- `intent` is the intent of the `tool_call` that made the call; `tool_call` and `tool_find` are not recorded themselves.
+- `intent` is the intent of the call, also when it is blocked. `intentSource` is `declared` when the model wrote it in the call, `inherited` when another tool made the call (see [Calls made by other tools](#calls-made-by-other-tools)), and `null` without an intent.
 - `/tool-preset` and `/tool` record a `selection` event with the preset, the adjustments and the selected tools.
 
 Writing the log never blocks a call: if the file cannot be written, the error is reported once.

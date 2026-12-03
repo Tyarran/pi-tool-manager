@@ -88,14 +88,14 @@ let remember = (toolCallId, call) =>
     }
   );
 
-let decided = (context, toolCall: Pi.toolCall, decision) =>
+let decided = (context, toolCall: Pi.toolCall, ~intent, decision) =>
   switch (active()) {
-  | Some(target) when !Names.Set.mem(toolCall.toolName, Proxy.tools) =>
+  | Some(target) =>
     let call = {
       Audit.tool: toolCall.toolName,
       toolCallId: toolCall.toolCallId,
       parentToolCallId: toolCall.parentToolCallId,
-      intent: Option.bind(toolCall.parentToolCallId, Intent.of_),
+      intent,
       preset: target.current.preset,
       arguments: toolCall.input,
       decision,
@@ -106,11 +106,10 @@ let decided = (context, toolCall: Pi.toolCall, decision) =>
     | Allowed
     | Approved => remember(toolCall.toolCallId, call)
     };
-  | Some(_)
   | None => ()
   };
 
-let finished = (context, result: Pi.toolResult) =>
+let finished = (context, result: Pi.toolExecutionEnd) =>
   switch (
     Names.Map.find_opt(result.toolCallId, State.audit().pending),
     active(),

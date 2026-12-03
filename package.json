@@ -24,11 +24,10 @@
   "scripts": {
     "build": "dune build",
     "fmt": "dune build @fmt --auto-promote",
-    "test": "dune build && jest"
+    "test": "dune build && jest && node --test 'test/pi/*.test.mjs'"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*",
-    "@earendil-works/pi-tui": "*"
+    "@earendil-works/pi-coding-agent": "*"
   },
   "devDependencies": {
     "jest": "^30.0.0"
@@ -42,10 +41,6 @@
       "cjs",
       "js"
     ],
-    "moduleNameMapper": {
-      "^@earendil-works/pi-tui$": "<rootDir>/../../../test/stubs/pi-tui.cjs",
-      "^@earendil-works/pi-coding-agent$": "<rootDir>/../../../test/stubs/pi-coding-agent.cjs"
-    },
     "testEnvironment": "node"
   }
 }

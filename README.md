@@ -26,13 +26,12 @@ A coding agent with a shell can do anything, and every MCP server adds more tool
 pi-tool-manager is a [pi](https://pi.dev) extension that puts you back in control:
 you choose which tools the agent may use with presets that you switch per session,
 you replace the shell with command-line tools declared in JSON whose arguments are validated,
-and the agent reaches every tool through a single `tool_call` that requires the intent behind the call,
-so the session history tells you why each tool was used.
+and the agent must give the intent behind every tool call in an `_intent` argument,
+so the session history and the audit log tell you why each tool was used.
 
 ```mermaid
 flowchart LR
-    LLM[Agent] -->|tool_call + intent| PTM
-    LLM -->|tool_find| PTM
+    LLM[Agent] -->|native call + _intent| PTM
     Settings[settings.json<br/>baseTools, presets, tools] --> PTM
     You["/tool-preset, /tool"] --> PTM
     PTM[pi-tool-manager] -->|selected| Tools[read, edit, MCP tools...]
@@ -82,7 +81,7 @@ Add a minimal configuration next to it, in `~/.pi/agent/settings.json` or in the
 }
 ```
 
-Run `/reload` in pi. The agent now sees only `tool_call` and `tool_find`, and reaches `read`, `edit` and `write` through them; `bash` is blocked.
+Run `/reload` in pi. The agent now sees only `read`, `edit` and `write`, each with a required `_intent` argument; `bash` is blocked.
 Change the selection for the current session at any time:
 
 ```text

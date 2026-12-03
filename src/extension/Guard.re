@@ -2,7 +2,7 @@ let apply = (pi, config, session, ~known) =>
   Pi.setActiveTools(
     pi,
     Array.of_list(
-      Names.Set.elements(Session.active(config, session, ~known)),
+      Names.Set.elements(Session.selection(config, session, ~known)),
     ),
   );
 
@@ -41,11 +41,6 @@ let hintsOf = (tool: option(Pi.toolInfo)) =>
   | None => noHints
   };
 
-let bypassesIntent = (tool, call: Pi.toolCall) =>
-  !Names.Set.mem(call.toolName, Proxy.tools)
-  && Option.fold(~none=true, ~some=Tools.callable, tool)
-  && !Option.fold(~none=false, ~some=Intent.isRunning, call.parentToolCallId);
-
 let block = reason =>
   Js.Undefined.return({
     Pi.block: true,
@@ -59,30 +54,37 @@ let permission = (config: Config.t, session: Session.t, ~hints, name) =>
   | Deny => Blocked(Catalog.denied(name))
   };
 
-let decide = (pi, call: Pi.toolCall) =>
-  switch (State.get()) {
-  | Active(config, session)
-      when !Session.allows(config, session, call.toolName) =>
-    Blocked(Catalog.blocked(call.toolName))
-  | Active(config, session) when !Names.Set.mem(call.toolName, Proxy.tools) =>
-    let tool = Tools.find(Tools.all(pi), call.toolName);
-    config.strictIntent && bypassesIntent(tool, call)
-      ? Blocked(Catalog.intentRequired(call.toolName))
-      : permission(config, session, ~hints=hintsOf(tool), call.toolName);
-  | Active(_)
-  | NotConfigured
-  | Invalid(_) => Allowed
+let intentBlock = (config: Config.t, call: Pi.toolCall, verdict) =>
+  switch (verdict: IntentLedger.verdict, call.parentToolCallId) {
+  | (Rejected(problem), _) =>
+    Some(Catalog.intentProblem(call.toolName, problem))
+  | (NoIntent, Some(_)) when config.strictIntent =>
+    Some(Catalog.inheritedIntentRequired(call.toolName))
+  | (NoIntent | Intent(_), _) => None
   };
 
-let confirm = (call: Pi.toolCall, context: Pi.context) =>
+let decide = (config, session, tools, call: Pi.toolCall, verdict) =>
+  if (!Session.allows(config, session, call.toolName)) {
+    Blocked(Catalog.blocked(call.toolName));
+  } else {
+    switch (intentBlock(config, call, verdict)) {
+    | Some(reason) => Blocked(reason)
+    | None =>
+      permission(
+        config,
+        session,
+        ~hints=hintsOf(Tools.find(tools, call.toolName)),
+        call.toolName,
+      )
+    };
+  };
+
+let confirm = (call: Pi.toolCall, ~intent, context: Pi.context) =>
   if (context.hasUI) {
     Pi.confirm(
       context.ui,
       Catalog.confirmTitle(call.toolName),
-      Catalog.confirmMessage(
-        ~intent=Option.bind(call.parentToolCallId, Intent.of_),
-        ~arguments=call.input,
-      ),
+      Catalog.confirmMessage(~intent, ~arguments=call.input),
     )
     |> Js.Promise.then_(approved =>
          Js.Promise.resolve(
@@ -104,24 +106,34 @@ let resultOf = (decision: Audit.decision) =>
   | Blocked(reason) => block(reason)
   };
 
+let audited = (context, call, ~intent, decision) => {
+  AuditLog.decided(context, call, ~intent, decision);
+  Js.Promise.resolve(resultOf(decision));
+};
+
 let check = (pi, call, context) =>
-  (
-    switch (decide(pi, call)) {
-    | Allowed => Js.Promise.resolve(Audit.Allowed)
-    | Blocked(reason) => Js.Promise.resolve(Audit.Blocked(reason))
-    | Confirm => confirm(call, context)
-    }
-  )
-  |> Js.Promise.then_(decision => {
-       AuditLog.decided(context, call, decision);
-       Js.Promise.resolve(resultOf(decision));
-     });
+  switch (State.get()) {
+  | Active(config, session) =>
+    let tools = Tools.all(pi);
+    let verdict = IntentMiddleware.claim(tools, call);
+    let intent = IntentLedger.intentOf(verdict);
+    (
+      switch (decide(config, session, tools, call, verdict)) {
+      | Allowed => Js.Promise.resolve(Audit.Allowed)
+      | Blocked(reason) => Js.Promise.resolve(Audit.Blocked(reason))
+      | Confirm => confirm(call, ~intent, context)
+      }
+    )
+    |> Js.Promise.then_(audited(context, call, ~intent));
+  | NotConfigured
+  | Invalid(_) => Js.Promise.resolve(Js.Undefined.empty)
+  };
 
 let register = pi => {
   Pi.onBeforeAgentStart(pi, (_event, _context) => sync(pi));
   Pi.onTurnStart(pi, (_event, _context) => sync(pi));
   Pi.onToolCall(pi, (call, context) => check(pi, call, context));
-  Pi.onToolResult(pi, (result, context) =>
-    AuditLog.finished(context, result)
+  Pi.onToolExecutionEnd(pi, (ended, context) =>
+    AuditLog.finished(context, ended)
   );
 };

@@ -19,7 +19,7 @@ Add a `pi-tool-manager` key to `~/.pi/agent/settings.json`, or to the `.pi/setti
 }
 ```
 
-Run `/reload` in pi. The agent now sees only two tools, `tool_call` and `tool_find`, and reaches `read`, `edit` and `write` through them. `bash` is blocked, as is any tool that is not selected.
+Run `/reload` in pi. The agent now sees only `read`, `edit` and `write`, and must explain each call in a required `_intent` argument. `bash` is blocked, as is any tool that is not selected.
 
 ## Change the tools of a session
 
@@ -52,7 +52,7 @@ Declare the commands the agent needs as [command-line tools](command-tools.md), 
 }
 ```
 
-The agent calls `git_log` through `tool_call` with a `count`: it never writes the command line itself.
+The agent calls `git_log` with a `count` and an `_intent`: it never writes the command line itself.
 
 !!! warning "Invalid configuration"
 
@@ -61,6 +61,6 @@ The agent calls `git_log` through `tool_call` with a `count`: it never writes th
 
 ## Next steps
 
-- [How it works](how-it-works.md) explains `tool_call`, `tool_find` and the whitelist.
+- [How it works](how-it-works.md) explains the `_intent` argument and the whitelist.
 - [Selection and presets](configuration.md) details the preset rules.
 - [Command-line tools](command-tools.md) lists every option of a JSON tool.

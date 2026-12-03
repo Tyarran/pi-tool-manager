@@ -1,21 +1,8 @@
-type tool = {
-  name: string,
-  description: string,
-};
+let intentProblem: (string, IntentLedger.problem) => string;
 
-type found = {
-  name: string,
-  description: string,
-  schema: Js.Json.t,
-};
+let inheritedIntentRequired: string => string;
 
-let callDescription: (~guidelines: list(string), list(tool)) => string;
-
-let foundTools: list(found) => string;
-
-let expectedParameters: (~name: string, Js.Json.t) => string;
-
-let intentRequired: string => string;
+let unsupportedSchema: (string, IntentSchema.unsupported) => string;
 
 let denied: string => string;
 
@@ -28,7 +15,7 @@ let confirmTitle: string => string;
 let summary: (~maxLength: int, Js.Json.t) => string;
 
 let confirmMessage:
-  (~intent: option(string), ~arguments: Js.Json.t) => string;
+  (~intent: option(Intent.t), ~arguments: Js.Json.t) => string;
 
 let auditFailed: string => string;
 

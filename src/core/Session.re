@@ -23,23 +23,19 @@ let selection = (config: Config.t, session, ~known) => {
   Selection.apply(~known, base, session.adjustments);
 };
 
-let active = (config, session, ~known) =>
-  Names.Set.union(selection(config, session, ~known), Proxy.tools);
-
 let allows = (config: Config.t, session, name) => {
   let base =
     switch (Option.bind(session.preset, presetOf(config))) {
     | Some(preset) => Selection.selects(~base=config.baseTools, preset, name)
     | None => Selection.covers(config.baseTools, name)
     };
-  Names.Set.mem(name, Proxy.tools)
-  || Selection.includes(~base, session.adjustments, name);
+  Selection.includes(~base, session.adjustments, name);
 };
 
 let needsSync = (config, session, ~known, ~active as current) =>
   !
     Names.Set.equal(
-      Names.Set.inter(active(config, session, ~known), known),
+      Names.Set.inter(selection(config, session, ~known), known),
       current,
     );
 

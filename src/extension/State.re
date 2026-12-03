@@ -16,7 +16,9 @@ type audit = {
 
 let current = ref(NotConfigured);
 
-let runningIntents = ref(Names.Map.empty);
+let intentLedger = ref(IntentLedger.empty(~sessionId=""));
+
+let reportedSchemas = ref(Names.Set.empty);
 
 let auditState =
   ref({
@@ -31,9 +33,19 @@ let get = () => current^;
 
 let set = state => current := state;
 
-let intents = () => runningIntents^;
+let startIntents = (~sessionId) => {
+  intentLedger := IntentLedger.empty(~sessionId);
+  reportedSchemas := Names.Set.empty;
+};
 
-let updateIntents = change => runningIntents := change(runningIntents^);
+let intents = () => intentLedger^;
+
+let updateIntents = change => intentLedger := change(intentLedger^);
+
+let isReported = name => Names.Set.mem(name, reportedSchemas^);
+
+let markReported = name =>
+  reportedSchemas := Names.Set.add(name, reportedSchemas^);
 
 let audit = () => auditState^;
 

@@ -14,7 +14,7 @@ npm ci
 | Command | Effect |
 |---|---|
 | `dune build` | Build the extension and the tests |
-| `npm test` | Build and run every Jest suite |
+| `npm test` | Build, run every Jest suite, then the tests against a real pi (`node --test 'test/pi/*.test.mjs'`) |
 | `npm run fmt` | Format the Reason sources (`dune build @fmt --auto-promote`) |
 
 The CI checks formatting, builds and runs the tests on every push.
@@ -49,9 +49,11 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 | `Config` | The `pi-tool-manager` settings, decoded once into precise types |
 | `Policy` | `allow` / `ask` / `deny` policies and the permission of a tool |
 | `Audit` | Audit log configuration and the JSON events it records |
-| `Proxy` | The `tool_call` and `tool_find` tools: names, parameters and call checks |
+| `Intent` | The `_intent` argument: reading it from arguments, putting it back, and its session entries |
+| `IntentSchema` | Adds `_intent` to a parameter schema, or says why it cannot without changing the schema's meaning |
+| `IntentLedger` | Intents of the calls of a session, from the model's answer to the end of the call, and their inheritance by nested calls |
+| `Transcript` | Tool calls of assistant messages and tool declarations of system messages, read and replaced as JSON |
 | `Catalog` | Texts shown to the model and to the user |
-| `Search` | BM25 ranking of tools for `tool_find` |
 | `CommandTool.Token` | Literal and placeholder tokens of a command |
 | `CommandTool.ShellTemplate` | Tokenization of shell commands and the placement rules of their placeholders |
 | `CommandTool.Spec` | Definition of a command-line tool, decoded from the configuration |
@@ -64,20 +66,19 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 
 ### Bindings
 
-`Pi`, `PiTool`, `PiTui` and `Node` declare externals and the records they exchange with JavaScript. They contain no logic beyond building the values JavaScript expects, or decoding JavaScript strings into variants (`Pi.exposureOf`).
+`Pi`, `PiTool` and `Node` declare externals and the records they exchange with JavaScript. They contain no logic beyond building the values JavaScript expects, or decoding JavaScript strings into variants (`Pi.exposureOf`).
 
 ### Extension
 
 | Module | Responsibility |
 |---|---|
-| `State` | The only module-level mutable state: configuration, session, running intents, audit session, log directory |
-| `Tools` | The tools registered in pi, read once per event: names, lookup by name, tools `tool_call` can run |
-| `Guard` | Keeps the active tools in sync, and decides each call: selection, `strictIntent`, policies and confirmation |
-| `Intent` | The `tool_call` executions in progress and their intents |
+| `State` | The only module-level mutable state: configuration, session, intent ledger, reported schemas, audit session, log directory |
+| `Tools` | The tools registered in pi, read once per event: names, lookup by name, whether a tool takes an intent |
+| `Guard` | Keeps the active tools in sync, and decides each call: intent, selection, `strictIntent`, policies and confirmation |
+| `IntentMiddleware` | Adds `_intent` to the declarations and history sent to the model, takes it out of finished answers, and keeps the ledger up to date |
 | `AuditLog` | Writes the audit events |
 | `Commands` | `/tool-preset` and `/tool` |
-| `ToolCall`, `ToolFind`, `CommandTools` | Registration of the tools |
-| `ToolCallRender` | Draws a `tool_call` with the renderers of the built-in tool it runs, or a summary for other tools |
+| `CommandTools` | Registration of the command-line tools |
 | `Runner` | Runs a process, bounds its output and kills its process group |
 | `Logs` | Private files holding the full output of truncated commands |
 | `Extension` | Entry point: wires everything together, nothing else |
@@ -159,7 +160,8 @@ Run `npm run fmt` before committing. The CI rejects unformatted code.
 - Every core module has a test file named after it: `test/core/Selection_test.re`, `test/core/CommandToolSpec_test.re` for `CommandTool.Spec`.
 - Tests use the public interface (`.rei`) only.
 - Prefer `testAll` with a table of cases to repeated tests. `testAll` has no promise version: for asynchronous cases, iterate over the table with `List.iter` and `testPromise`.
-- Integration tests in `test/integration/` load the extension with a fake pi written in Reason and check its behavior: registered tools, active tools, blocked calls, confirmations, commands, the audit log, and real command execution. `FakePi` models what the extension relies on: tool exposures, `parentToolCallId`, annotations, `ctx.ui.confirm`, `tool_result` events. Extend it when the extension starts relying on another behavior of pi. JavaScript packages that Jest cannot load (ES modules such as `@earendil-works/pi-tui`) are mapped to stubs in `test/stubs/`.
+- Integration tests in `test/integration/` load the extension with a fake pi written in Reason and check its behavior: registered tools, active tools, blocked calls, confirmations, commands, the audit log, and real command execution. `FakePi` models what the extension relies on: tool exposures, `parentToolCallId`, annotations, `ctx.ui.confirm`, the `context_with_system`, `message_end`, `tool_call`, `tool_execution_end` and `turn_end` events, and session entries. Extend it when the extension starts relying on another behavior of pi.
+- `test/pi/` runs the extension in a real pi session, built with the SDK and a faux provider, with `node --test`. It checks what a fake cannot: the real order of the events, the arguments pi validates and passes to the tools, parallel calls, resumed sessions and nested calls.
 - A bug fix comes with a test that fails without the fix.
 
 ## Workflow

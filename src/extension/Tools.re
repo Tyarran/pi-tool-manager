@@ -13,8 +13,12 @@ let callable = tool =>
   | None => true
   };
 
-let proxied = (tool: Pi.toolInfo) =>
-  callable(tool) && !Names.Set.mem(tool.name, Proxy.tools);
-
-let notCallable = tools =>
-  tools |> List.filter(tool => !proxied(tool)) |> names;
+let takesIntent = (tools, name) =>
+  switch (find(tools, name)) {
+  | Some(tool) =>
+    switch (IntentSchema.enrich(tool.parameters)) {
+    | Ok(enriched) => enriched !== tool.parameters
+    | Error(_) => false
+    }
+  | None => true
+  };

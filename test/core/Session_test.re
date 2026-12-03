@@ -39,18 +39,9 @@ describe("Session", () => {
     expect(selection(session)) |> toEqual(expected)
   );
 
-  test("activates the proxy tools with the selection", () =>
-    expect(
-      Names.Set.elements(
-        Session.active(config, session(Some("read-only"), []), ~known),
-      ),
-    )
-    |> toEqual(["read", "tool_call", "tool_find"])
-  );
-
   testAll(
-    "allows only active tools",
-    [("edit", true), ("tool_call", true), ("bash", false)],
+    "allows only selected tools",
+    [("edit", true), ("tool_call", false), ("bash", false)],
     ((name, expected)) =>
     expect(Session.allows(config, session(Some("no-bash"), []), name))
     |> toBe(expected)
@@ -83,14 +74,13 @@ describe("Session", () => {
       (Some("plain"), [], "read"),
       (Some("plain"), [Selection.Remove("mcp__*")], "mcp__docs__search"),
       (None, [Selection.Add("b*")], "bash"),
-      (None, [], "tool_find"),
     ],
     ((preset, adjustments, name)) => {
       let current = session(preset, adjustments);
       let known = Names.Set.add(name, known);
       expect(Session.allows(patterns, current, name))
       |> toBe(
-           Names.Set.mem(name, Session.active(patterns, current, ~known)),
+           Names.Set.mem(name, Session.selection(patterns, current, ~known)),
          );
     },
   );
@@ -98,8 +88,8 @@ describe("Session", () => {
   testAll(
     "detects when the active tools drift",
     [
-      (["read", "tool_call"], ["read", "tool_call"], false),
-      (["read", "edit", "tool_call"], ["read", "tool_call"], true),
+      (["read"], ["read"], false),
+      (["read", "edit"], ["read"], true),
       (["read", "bash"], ["read", "bash"], true),
     ],
     ((known, active, expected)) =>

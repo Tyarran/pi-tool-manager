@@ -18,9 +18,15 @@ let get: unit => t;
 
 let set: t => unit;
 
-let intents: unit => Names.Map.t(string);
+let startIntents: (~sessionId: string) => unit;
 
-let updateIntents: (Names.Map.t(string) => Names.Map.t(string)) => unit;
+let intents: unit => IntentLedger.t;
+
+let updateIntents: (IntentLedger.t => IntentLedger.t) => unit;
+
+let isReported: string => bool;
+
+let markReported: string => unit;
 
 let audit: unit => audit;
 

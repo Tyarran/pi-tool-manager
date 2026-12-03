@@ -1,6 +1,7 @@
 let start = (pi, context: Pi.context) => {
   let state = State.fromSettings(Pi.settings(pi));
   State.set(state);
+  State.startIntents(~sessionId=Pi.sessionId(context.sessionManager));
   AuditLog.start(context);
   switch (state) {
   | Active(config, session) =>
@@ -17,8 +18,7 @@ let start = (pi, context: Pi.context) => {
 
 let activate = pi => {
   Pi.onSessionStart(pi, (_event, context) => start(pi, context));
+  IntentMiddleware.register(pi);
   Guard.register(pi);
   Commands.register(pi);
-  ToolCall.register(pi, ~selection=State.selection);
-  ToolFind.register(pi, ~selection=State.selection);
 };

@@ -12,7 +12,7 @@ type call = {
   tool: string,
   toolCallId: string,
   parentToolCallId: option(string),
-  intent: option(string),
+  intent: option(Intent.t),
   preset: option(string),
   arguments: Js.Json.t,
   decision,

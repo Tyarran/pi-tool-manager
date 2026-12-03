@@ -1,78 +1,57 @@
-type tool = {
-  name: string,
-  description: string,
-};
-
-type found = {
-  name: string,
-  description: string,
-  schema: Js.Json.t,
-};
-
-let callIntroduction = "Call one of the available tools. Every tool is reached through tool_call: pass its name in `tool`, its parameters in `arguments`, and explain in `intent` why you call it. Use tool_find to get the parameters of a tool. Invalid arguments return the expected parameter schema.";
-
-let firstLine = text =>
-  switch (String.split_on_char('\n', String.trim(text))) {
-  | [line, ..._] => String.trim(line)
-  | [] => ""
-  };
-
-let toolLine = (tool: tool) =>
-  switch (firstLine(tool.description)) {
-  | "" => "- " ++ tool.name
-  | line => Printf.sprintf("- %s: %s", tool.name, line)
-  };
-
-let toolList = tools =>
-  switch (tools) {
-  | [] => "No tool is available in the current selection."
-  | [_, ..._] => String.concat("\n", List.map(toolLine, tools))
-  };
-
-let guidelineSection = guidelines =>
-  switch (guidelines) {
-  | [] => []
-  | [_, ..._] => [
-      "Guidelines:\n"
-      ++ String.concat("\n", List.map(line => "- " ++ line, guidelines)),
-    ]
-  };
-
-let callDescription = (~guidelines, tools) =>
-  [callIntroduction, "Available tools:\n" ++ toolList(tools)]
-  @ guidelineSection(guidelines)
-  |> String.concat("\n\n");
-
-let schemaBlock = schema =>
-  "```json\n" ++ Js.Json.stringifyWithSpace(schema, 2) ++ "\n```";
-
-let foundTool = (tool: found) =>
+let intentArgument = name =>
   Printf.sprintf(
-    "## %s\n\n%s\n\nParameters:\n%s",
-    tool.name,
-    String.trim(tool.description),
-    schemaBlock(tool.schema),
+    "Tool \"%s\" requires a non-empty \"%s\" argument explaining why this operation is necessary.",
+    name,
+    Intent.parameter,
   );
 
-let foundTools = tools =>
-  switch (tools) {
-  | [] => "No matching tools found."
-  | [_, ..._] => String.concat("\n\n", List.map(foundTool, tools))
+let intentProblem = (name, problem: IntentLedger.problem) =>
+  switch (problem) {
+  | Missing => intentArgument(name)
+  | Blank => intentArgument(name) ++ " The one given is empty."
+  | NotAString =>
+    intentArgument(name)
+    ++ Printf.sprintf(" \"%s\" must be a string.", Intent.parameter)
+  | OtherTool(declaredFor) =>
+    Printf.sprintf(
+      "The \"%s\" of this call was declared for \"%s\", not \"%s\".",
+      Intent.parameter,
+      declaredFor,
+      name,
+    )
+  | Reused =>
+    Printf.sprintf(
+      "The \"%s\" of this call was already used by an earlier check.",
+      Intent.parameter,
+    )
   };
 
-let expectedParameters = (~name, schema) =>
+let inheritedIntentRequired = name =>
   Printf.sprintf(
-    "Expected parameters of %s:\n%s",
+    "Tool \"%s\" was called by another tool that has no intent to pass on: call it directly with an \"%s\" argument (strictIntent, %s)",
     name,
-    schemaBlock(schema),
-  );
-
-let intentRequired = name =>
-  Printf.sprintf(
-    "%s must be called through %s with an intent (strictIntent, %s)",
-    name,
-    Proxy.toolCall,
+    Intent.parameter,
     Config.key,
+  );
+
+let unsupportedReason = (unsupported: IntentSchema.unsupported) =>
+  switch (unsupported) {
+  | NotAnObject => "its parameters are not a JSON object schema"
+  | Collision =>
+    Printf.sprintf("it already has a \"%s\" parameter", Intent.parameter)
+  | Keyword(keyword) =>
+    Printf.sprintf(
+      "its parameter schema uses \"%s\" at the top level",
+      keyword,
+    )
+  };
+
+let unsupportedSchema = (name, unsupported) =>
+  Printf.sprintf(
+    "%s: %s runs without an intent because %s",
+    Config.key,
+    name,
+    unsupportedReason(unsupported),
   );
 
 let denied = name =>
@@ -97,9 +76,15 @@ let summary = (~maxLength, json) => {
 
 let maxConfirmArgumentsLength = 500;
 
+let intentLine = (intent: Intent.t) =>
+  switch (intent.source) {
+  | Declared => "Intent: " ++ intent.text
+  | Inherited => "Intent (of the calling tool): " ++ intent.text
+  };
+
 let confirmMessage = (~intent, ~arguments) =>
   [
-    Option.map(intent => "Intent: " ++ intent, intent),
+    Option.map(intentLine, intent),
     Some(
       "Arguments: "
       ++ summary(~maxLength=maxConfirmArgumentsLength, arguments),

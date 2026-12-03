@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for coding agents working on pi-tool-manager, a [pi](https://pi.dev) extension written in Reason and compiled to JavaScript with Melange. It restricts the tools of the agent to a selection, exposes them through `tool_call` (with a mandatory intent) and `tool_find`, turns JSON definitions into command-line tools, and applies policies and an audit log.
+Guidance for coding agents working on pi-tool-manager, a [pi](https://pi.dev) extension written in Reason and compiled to JavaScript with Melange. It restricts the tools of the agent to a selection, requires an `_intent` argument on every native tool call (added to the schemas the model sees, removed before pi validates the call), turns JSON definitions into command-line tools, and applies policies and an audit log.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing code: it holds the architecture, the module tables and the code guidelines. This file adds what an agent needs to work in the repository without rediscovering it.
 
@@ -16,8 +16,9 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing code: it holds the archi
 |---|---|
 | Format | `dune build @fmt --auto-promote` (or `npm run fmt`) |
 | Build | `dune build` |
-| Test | `npm test` (`dune build && jest`) |
+| Test | `npm test` (`dune build && jest && node --test 'test/pi/*.test.mjs'`) |
 | One test file | `dune build && npx jest Policy_test` |
+| Tests against a real pi | `dune build && node --test 'test/pi/*.test.mjs'` |
 | Documentation preview | `mise run docs` |
 
 - Jest runs the compiled files in `_build/default/test/`. If `dune build` fails, Jest still runs the previous build: always chain with `&&` and read the build output first.
@@ -30,13 +31,13 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing code: it holds the archi
 |---|---|
 | A configuration key | `core/Config` (decoding), the module of the feature, `docs/configuration.md` |
 | Which tools are selected | `core/Selection`, `core/Session`, `core/Glob` |
-| Whether a call is allowed | `extension/Guard` (selection, `strictIntent`, policies, confirmation), `core/Session.allows`, `core/Policy` |
+| Whether a call is allowed | `extension/Guard` (intent, selection, `strictIntent`, policies, confirmation), `core/Session.allows`, `core/Policy` |
 | Reading the tools registered in pi | `extension/Tools`: call `Tools.all(pi)` once per event and pass the list down |
-| What the model reads | `core/Catalog`, `core/Proxy`, `extension/ToolCall`, `extension/ToolFind` |
-| How a `tool_call` is drawn | `extension/ToolCallRender`, `PiTool.builtInRenderers` |
+| The `_intent` argument | `core/Intent` (reading, restoring, persisting), `core/IntentSchema` (schemas), `core/IntentLedger` (lifecycle), `core/Transcript` (messages), `extension/IntentMiddleware` (events) |
+| What the model reads | `core/Catalog`, `core/IntentSchema` |
 | Command-line tools | `core/commandTool/*` (pure), `extension/CommandTools`, `extension/Runner`, `extension/Logs` |
 | Audit log | `core/Audit` (events), `extension/AuditLog` (writing) |
-| Calls into pi or Node | `bindings/Pi`, `bindings/PiTool`, `bindings/PiTui`, `bindings/Node` |
+| Calls into pi or Node | `bindings/Pi`, `bindings/PiTool`, `bindings/Node` |
 | Mutable state | `extension/State` only |
 
 Adding a module means adding its `.rei`, a test file for core modules, and a row in the tables of CONTRIBUTING.md.
@@ -45,12 +46,16 @@ Adding a module means adding its `.rei`, a test file for core modules, and a row
 
 The pi API is typed in `node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/types.d.ts`, and documented in `docs/extensions.md` of the same package. Check them before binding something new.
 
-- Tool exposures: `direct` and `model-only` tools are declared while active; only `direct`, `codemode` and `deferred` tools are callable through `ctx.executeTool()`. A `model-only` tool can never run through `tool_call`, so it keeps its declaration (`ToolCall.prepareLoadout`). `tool_call` and `tool_find` are `direct`, so `codemode` scripts can call them; `Tools.proxied` keeps them out of what `tool_call` and `tool_find` reach.
-- `prepareLoadout` receives `declared`, `callable` and `registered` tools; `hiddenDeclarations` hides tools from the model while they stay active and callable.
-- Nested calls go through the `tool_call` and `tool_result` handlers. They carry `parentToolCallId`, and their `toolCallId` is `<parent id>/<n>`. `strictIntent` and the intent of policies and audit events rely on it.
+- Tool exposures: `direct` and `model-only` tools are declared while active; only `direct`, `codemode` and `deferred` tools are callable through `ctx.executeTool()`. `tool_search` activates `deferred` tools with `setActiveTools`, and `Guard.sync` puts the selection back on the next `turn_start`.
+- Per request: `context` handlers, then `context_with_system`, which receives a `structuredClone` of the transcript with every system message and sends its result as it is. Tool declarations live in the `toolsAdded` of system messages, the leading one and later ones; replaying them gives the current tools. A `context` handler that returns new messages collapses the system messages, which breaks the prompt cache: `IntentMiddleware` therefore edits declarations and history in `context_with_system` only, and returns the same message objects when nothing changes.
+- The agent loop awaits `message_end` handlers before it reads the tool calls of the message, and pi replaces the message in place with the returned one, so the calls run with the arguments `IntentMiddleware` returns. The replaced message is the one persisted. pi then validates the arguments against the original schemas, and only valid calls reach `tool_call`.
+- `tool_call` is skipped for unknown tools and invalid arguments; a blocked or aborted call skips `tool_result`. `tool_execution_end` ends every finalized call, so audit and intents are closed there; `turn_end` drops the intents of calls that never ran (aborted or failed responses).
+- Nested calls go through the `tool_call` and `tool_execution_end` handlers, after pi validated them. They carry `parentToolCallId`, and their `toolCallId` is `<parent id>/<n>`. They never go through `message_end`: they inherit the intent of their parent from the ledger.
+- `pi.appendEntry` stores intents as custom entries on the current branch; `ctx.sessionManager.getBranch()` gives them back after `/resume`, `/fork` or `/tree`. Custom entries never reach the model.
 - A `tool_call` handler may return a promise; the guard always does, because `ask` waits for `ctx.ui.confirm`. Without a user interface (`ctx.hasUI` is false), `ask` blocks.
 - `pi.getAllTools()` reports `exposure` and MCP `annotations`; MCP tools may register late, even from inside the `tool_call` handler of their first call. Selections are therefore resolved against the registered tools each time, and `Session.allows` matches the called name against the selection entries directly, without needing it to be registered. `getAllTools` rebuilds every tool on each call: go through `Tools.all` once per event.
-- `tool_call` draws calls to built-in tools with their own renderers, taken from the `create<Name>ToolDefinition` factories of the package. The renderers of other tools are out of reach: `getAllTools()` and `ctx.tools` strip them, and a `registerToolRenderer` resolver only sees the tool being drawn, so extensions that redraw built-in tools, such as pi-pigment, do not apply. Throwing from `renderResult` makes pi fall back to its plain-text result. Jest replaces the package with `test/stubs/pi-coding-agent.cjs`.
+- While the model streams a call, the interactive mode draws it with the raw arguments, `_intent` included, and does not redraw it after `message_end`. Renderers ignore the extra field; the persisted history has none.
+- SDK sessions only emit `session_start` after `session.bindExtensions()`.
 - An invalid configuration leaves pi's tools untouched (fail-open). This is a deliberate choice; keep it unless asked otherwise.
 
 ## Reason and Melange pitfalls
@@ -67,7 +72,8 @@ The pi API is typed in `node_modules/@earendil-works/pi-coding-agent/dist/core/e
 
 - Core modules are tested through their `.rei` in `test/core/<Module>_test.re`; modules in `commandTool/` are named `CommandTool<Module>_test.re`.
 - `test/core/Helpers.re` has `Helpers.ok` (unwrap a result or fail) and `Helpers.config` (decode a configuration); `test/core/Specs.re` decodes command-line tools.
-- `test/integration/FakePi.re` stands in for pi. `FakePi.call` runs a tool with the id `call`, nested calls get `<parent>/1`, `FakePi.blockReason` returns a promise, `fake.answer` sets the answer of `confirm` (`None` means no user interface), `FakePi.annotate` sets MCP annotations, and `FakePi.prepareLoadout` runs the `prepareLoadout` of a tool.
+- `test/integration/FakePi.re` stands in for pi. `FakePi.respond` plays a model answer: it builds an assistant message with the given tool calls, runs the `message_end` handlers, then runs each call through `tool_call` and `tool_execution_end`, and ends the turn. `FakePi.call` does it for one call with an `_intent`. Nested calls get `<parent>/1`, `FakePi.blockReason` runs the `tool_call` handlers alone, `FakePi.project` runs the `context_with_system` handlers, `fake.entries` holds the entries appended with `appendEntry`, `fake.answer` sets the answer of `confirm` (`None` means no user interface), and `FakePi.annotate` sets MCP annotations. FakePi does not validate arguments.
+- `test/pi/RealPi.test.mjs` runs the extension in a real pi session (SDK and faux provider) with `node --test`: the order of events, the arguments pi validates and runs, parallel calls, resumed sessions and nested calls. Use it whenever the extension relies on a new behavior of pi.
 - In `Extension_test.re`, `start(~settings, ~tools)` loads the extension then registers late tools, and `resolvesTo(matcher)` asserts on a promise.
 - `test/integration/Runner_test.re` runs real processes; keep its timeouts short with `~killGraceMs`.
 - A bug fix comes with a test that fails without it.

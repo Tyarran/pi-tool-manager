@@ -4,10 +4,17 @@ open Expect;
 [@mel.module "node:fs"]
 external readFile: (string, [@mel.as "utf8"] _) => string = "readFileSync";
 
+[@mel.send]
+external executeTool:
+  (PiTool.context, string, Js.Json.t, Js.Json.t) =>
+  Js.Promise.t(PiTool.result) =
+  "executeTool";
+
 let settings =
     (
       ~baseTools={|["read", "edit", "bash", "echo", "count"]|},
       ~strictIntent=false,
+      ~extra="",
       (),
     ) =>
   Printf.sprintf(
@@ -16,6 +23,7 @@ let settings =
   "baseTools": %s,
   "defaultPreset": "no-bash",
   "presets": {"no-bash": ["-bash"], "read-only": ["read"]},
+  %s
   "tools": {
     "echo": {
       "description": "Print words",
@@ -32,6 +40,7 @@ let settings =
 }|},
     strictIntent,
     baseTools,
+    extra,
   );
 
 let start = (~settings=Some(settings()), ~tools=[], ()) => {
@@ -44,48 +53,125 @@ let start = (~settings=Some(settings()), ~tools=[], ()) => {
 
 let ask = FakePi.builtin(~exposure=PiTool.modelOnly, "ask", "Ask the user");
 
-let startWithAsk = (~strictIntent=false, ()) =>
-  start(
-    ~settings=
-      Some(
-        settings(
-          ~baseTools={|["read", "edit", "echo", "count", "ask"]|},
-          ~strictIntent,
-          (),
-        ),
-      ),
-    ~tools=[ask],
-    (),
+let script =
+  PiTool.define(
+    ~name="script",
+    ~label="script",
+    ~description="Run a script that reads a file",
+    ~parameters=Js.Json.parseExn({|{"type": "object", "properties": {}}|}),
+    (_id, _args, _signal, _onUpdate, context) =>
+    executeTool(
+      context,
+      "read",
+      Js.Json.parseExn({|{"path": "a"}|}),
+      Js.Json.parseExn("{}"),
+    )
   );
 
-let callThroughProxy =
-    (fake, ~tool, ~intent="Check the behavior", ~arguments="{}", ()) =>
-  FakePi.call(
-    fake,
-    "tool_call",
-    Printf.sprintf(
-      {|{"tool": %s, "intent": %s, "arguments": %s}|},
-      Js.Json.stringify(Js.Json.string(tool)),
-      Js.Json.stringify(Js.Json.string(intent)),
-      arguments,
-    ),
-  )
-  |> Js.Promise.then_(result => Js.Promise.resolve(FakePi.text(result)));
+let ownIntent =
+  FakePi.builtin(
+    ~parameters=
+      {|{"type": "object", "properties": {"_intent": {"type": "string"}}}|},
+    "own_intent",
+    "A tool with its own _intent parameter",
+  );
+
+let startWith = (~strictIntent=false, ~extra="", ~tools=[], baseTools) =>
+  start(
+    ~settings=Some(settings(~baseTools, ~strictIntent, ~extra, ())),
+    ~tools,
+    (),
+  );
 
 let resolvesTo = (matcher, promise) =>
   promise
   |> Js.Promise.then_(value => Js.Promise.resolve(matcher(expect(value))));
 
-let strictIntentReason = tool =>
-  Some(
-    tool
-    ++ " must be called through tool_call with an intent (strictIntent, pi-tool-manager)",
+let missingIntent = tool =>
+  Printf.sprintf(
+    {|Tool "%s" requires a non-empty "_intent" argument explaining why this operation is necessary.|},
+    tool,
   );
 
+let tempFile = () =>
+  Node.joinPath(
+    Node.tmpdir(),
+    "pi-tool-manager-audit-" ++ Node.randomUUID() ++ ".jsonl",
+  );
+
+let auditSettings = (~file, ~extra="", baseTools) =>
+  Printf.sprintf(
+    {|{
+  "baseTools": %s,
+  "presets": {"read-only": ["-edit"]},
+  "policies": {"edit": "deny"},
+  %s
+  "audit": {"file": %s}
+}|},
+    baseTools,
+    extra,
+    Js.Json.stringify(Js.Json.string(file)),
+  );
+
+let auditFields = [
+  "type",
+  "tool",
+  "toolCallId",
+  "intent",
+  "intentSource",
+  "preset",
+  "decision",
+  "reason",
+  "status",
+  "sessionId",
+];
+
+let summary = line => {
+  let event = Js.Json.decodeObject(Js.Json.parseExn(line)) |> Option.get;
+  List.filter_map(
+    key =>
+      Js.Dict.get(event, key)
+      |> Option.map(value => (key, Js.Json.stringify(value))),
+    auditFields,
+  );
+};
+
+let readEvents = file => {
+  let lines =
+    readFile(file)
+    |> String.trim
+    |> String.split_on_char('\n')
+    |> List.map(summary);
+  Node.remove(
+    file,
+    {
+      recursive: false,
+      force: true,
+    },
+  );
+  lines;
+};
+
+let systemMessage = {|[
+  {"role": "system", "content": "prompt", "toolsAdded": [
+    {"name": "read", "description": "Read a file", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
+    {"name": "search", "description": "Search", "parameters": {"type": "object", "anyOf": [{"required": ["q"]}]}}
+  ], "timestamp": 0},
+  {"role": "user", "content": "hi", "timestamp": 1}
+]|};
+
+let declaredSchema = (messages, name) =>
+  Js.Json.decodeArray(messages)
+  |> Option.get
+  |> Array.to_list
+  |> List.concat_map(Transcript.declarations)
+  |> List.assoc(name)
+  |> Js.Json.stringify;
+
 describe("session start", () => {
-  test("activates the default preset and the proxy tools", () =>
+  test("activates the default preset", () =>
     expect(FakePi.active(start()))
-    |> toEqual(["count", "echo", "edit", "read", "tool_call", "tool_find"])
+    |> toEqual(["count", "echo", "edit", "read"])
   );
 
   test("keeps the tools of pi when the extension is not configured", () => {
@@ -114,10 +200,7 @@ describe("commands", () => {
     let fake = start();
     FakePi.runCommand(fake, "tool-preset", "read-only");
     expect((FakePi.active(fake), fake.notifications))
-    |> toEqual((
-         ["read", "tool_call", "tool_find"],
-         [("info", "Active tools: read")],
-       ));
+    |> toEqual((["read"], [("info", "Active tools: read")]));
   });
 
   test("/tool adjusts the session until the next preset switch", () => {
@@ -127,8 +210,8 @@ describe("commands", () => {
     FakePi.runCommand(fake, "tool-preset", "no-bash");
     expect((adjusted, FakePi.active(fake)))
     |> toEqual((
-         ["bash", "count", "echo", "read", "tool_call", "tool_find"],
-         ["count", "echo", "edit", "read", "tool_call", "tool_find"],
+         ["bash", "count", "echo", "read"],
+         ["count", "echo", "edit", "read"],
        ));
   });
 
@@ -165,371 +248,327 @@ describe("commands", () => {
 describe("guard", () => {
   testPromise("selects late tools matched by a pattern", () => {
     let fake =
-      start(
-        ~settings=
-          Some(
-            settings(
-              ~baseTools={|["read", "echo", "count", "mcp__docs__*"]|},
-              (),
-            ),
-          ),
+      startWith(
         ~tools=[
           FakePi.builtin("mcp__docs__search", "Search docs"),
           FakePi.builtin("mcp__jira__search", "Search Jira"),
         ],
-        (),
+        {|["read", "echo", "count", "mcp__docs__*"]|},
       );
     FakePi.startTurn(fake);
     Js.Promise.all2((
-      FakePi.blockReason(fake, "mcp__docs__fetch"),
+      FakePi.call(fake, "mcp__docs__search", {|{"path": "q"}|}),
       FakePi.blockReason(fake, "mcp__jira__search"),
     ))
     |> Js.Promise.then_(((docs, jira)) =>
-         Js.Promise.resolve((
-           FakePi.active(fake),
-           docs,
-           Option.is_some(jira),
-         ))
+         Js.Promise.resolve((FakePi.active(fake), docs, jira))
        )
     |> resolvesTo(
          toEqual((
-           [
-             "count",
-             "echo",
-             "mcp__docs__search",
-             "read",
-             "tool_call",
-             "tool_find",
-           ],
-           None,
-           true,
+           ["count", "echo", "mcp__docs__search", "read"],
+           {|ran mcp__docs__search {"path":"q"}|},
+           Some(
+             "mcp__jira__search is not allowed by the active tool selection (pi-tool-manager)",
+           ),
          )),
        );
   });
 
   test("re-applies the selection when tools appear", () => {
     let fake =
-      start(
-        ~settings=
-          Some(
-            settings(
-              ~baseTools={|["read", "edit", "bash", "echo", "count", "late"]|},
-              (),
-            ),
-          ),
+      startWith(
         ~tools=[
           FakePi.builtin("late", "Registered late"),
           FakePi.builtin("intruder", "Not selected"),
         ],
-        (),
+        {|["read", "edit", "bash", "echo", "count", "late"]|},
       );
     FakePi.startTurn(fake);
     expect(FakePi.active(fake))
-    |> toEqual([
-         "count",
-         "echo",
-         "edit",
-         "late",
-         "read",
-         "tool_call",
-         "tool_find",
-       ]);
+    |> toEqual(["count", "echo", "edit", "late", "read"]);
   });
 
-  List.iter(
-    ((tool, expected)) =>
-      testPromise("blocks calls outside the selection: " ++ tool, () =>
-        FakePi.blockReason(start(), tool) |> resolvesTo(toEqual(expected))
-      ),
-    [
-      (
-        "bash",
-        Some(
-          "bash is not allowed by the active tool selection (pi-tool-manager)",
-        ),
-      ),
-      ("read", None),
-      ("tool_find", None),
-    ],
-  );
-});
-
-describe("tool_call", () => {
-  testPromise("runs a selected tool", () =>
-    callThroughProxy(start(), ~tool="read", ())
-    |> resolvesTo(toEqual("ran read"))
-  );
-
-  testPromise("refuses a tool outside the selection", () =>
-    callThroughProxy(start(), ~tool="bash", ())
+  testPromise("blocks calls outside the selection", () =>
+    FakePi.blockReason(start(), "bash")
     |> resolvesTo(
          toEqual(
-           "Tool \"bash\" is not available. Available tools: count, echo, edit, read",
+           Some(
+             "bash is not allowed by the active tool selection (pi-tool-manager)",
+           ),
          ),
-       )
-  );
-
-  testPromise("requires an intent", () =>
-    callThroughProxy(start(), ~tool="read", ~intent=" ", ())
-    |> resolvesTo(toEqual("intent must explain why the tool is called"))
-  );
-
-  testPromise("returns the expected parameters of a rejected call", () =>
-    callThroughProxy(
-      start(),
-      ~tool="read",
-      ~arguments={|{"invalid": true}|},
-      (),
-    )
-    |> resolvesTo(
-         toContainString("Validation failed\nExpected parameters of read:"),
        )
   );
 
   testPromise("runs a command tool without a shell", () =>
-    callThroughProxy(
-      start(),
-      ~tool="echo",
-      ~arguments={|{"words": ["a b", "$(whoami)"]}|},
-      (),
-    )
+    FakePi.call(start(), "echo", {|{"words": ["a b", "$(whoami)"]}|})
     |> resolvesTo(toEqual("stdout:\na b|$(whoami)|\n\nExit code: 0"))
   );
 
   testPromise("rejects invalid arguments of a command tool", () =>
-    callThroughProxy(
-      start(),
-      ~tool="echo",
-      ~arguments={|{"words": ["--evil"]}|},
-      (),
-    )
+    FakePi.call(start(), "echo", {|{"words": ["--evil"]}|})
     |> resolvesTo(toEqual("words does not allow \"--evil\""))
   );
 
   testPromise("quotes the values of a shell command", () =>
-    callThroughProxy(
-      start(),
-      ~tool="count",
-      ~arguments={|{"words": ["a", "b; echo hacked"]}|},
-      (),
-    )
+    FakePi.call(start(), "count", {|{"words": ["a", "b; echo hacked"]}|})
     |> resolvesTo(toEqual("stdout:\n2\n\nExit code: 0"))
   );
+});
 
-  test("hides the selected tools and describes them", () => {
-    let changes =
-      FakePi.prepareLoadout(
-        start(),
-        "tool_call",
-        FakePi.loadout(
-          ~guidelines=[("read", ["Use read to inspect files."])],
-          [
-            {
-              name: "read",
-              description: "Read a file",
-            },
-            {
-              name: "tool_call",
-              description: "Proxy",
-            },
-          ],
-        ),
-      );
-    let description = FakePi.description(changes, "tool_call");
-    expect((
-      changes.hiddenDeclarations,
-      Js.String.includes(~search="- read: Read a file", description),
-      Js.String.includes(~search="- Use read to inspect files.", description),
-    ))
-    |> toEqual(([|"read"|], true, true));
+describe("intent schemas", () => {
+  test("adds a required _intent parameter to the declared tools", () =>
+    expect(declaredSchema(FakePi.project(start(), systemMessage), "read"))
+    |> toEqual(
+         {|{"type":"object","properties":{"path":{"type":"string"},"_intent":{"type":"string","minLength":1,"description":"Briefly explain why this tool call is necessary to achieve the user's current objective."}},"required":["path","_intent"]}|},
+       )
+  );
+
+  test("keeps the schemas registered in pi", () => {
+    let fake = start();
+    ignore(FakePi.project(fake, systemMessage));
+    expect(Js.Json.stringify(Hashtbl.find(fake.tools, "read").parameters))
+    |> toEqual({|{"type":"object","properties":{"path":{"type":"string"}}}|});
   });
 
-  test("keeps the declarations of tools it cannot call", () => {
-    let changes =
-      FakePi.prepareLoadout(
-        startWithAsk(),
-        "tool_call",
-        FakePi.loadout(
-          ~guidelines=[],
-          ~notCallable=["ask", "tool_call"],
-          [
-            {
-              name: "read",
-              description: "Read a file",
-            },
-            {
-              name: "ask",
-              description: "Ask the user",
-            },
-            {
-              name: "tool_call",
-              description: "Proxy",
-            },
-          ],
-        ),
-      );
-    expect((
-      changes.hiddenDeclarations,
-      Js.String.includes(
-        ~search="- ask",
-        FakePi.description(changes, "tool_call"),
-      ),
-    ))
-    |> toEqual(([|"read"|], false));
+  test("leaves a schema it cannot extend and reports it once", () => {
+    let fake = start();
+    let messages = FakePi.project(fake, systemMessage);
+    ignore(FakePi.project(fake, systemMessage));
+    expect((declaredSchema(messages, "search"), fake.notifications))
+    |> toEqual((
+         {|{"type":"object","anyOf":[{"required":["q"]}]}|},
+         [
+           (
+             "warning",
+             {|pi-tool-manager: search runs without an intent because its parameter schema uses "anyOf" at the top level|},
+           ),
+         ],
+       ));
   });
 
-  testPromise("refuses a selected tool it cannot call", () =>
-    callThroughProxy(startWithAsk(), ~tool="ask", ())
-    |> resolvesTo(
-         toEqual("ask cannot be called through tool_call: call it directly"),
-       )
-  );
-
-  testPromise("lists only the tools it can call", () =>
-    callThroughProxy(startWithAsk(), ~tool="bash", ())
-    |> resolvesTo(
-         toEqual(
-           "Tool \"bash\" is not available. Available tools: count, echo, edit, read",
-         ),
-       )
-  );
-
-  testPromise("refuses to call the proxy tools", () =>
-    callThroughProxy(
-      start(~settings=Some(settings(~baseTools={|["*"]|}, ())), ()),
-      ~tool="tool_find",
-      (),
-    )
-    |> resolvesTo(
-         toEqual(
-           "tool_find cannot be called through tool_call: call it directly",
-         ),
-       )
-  );
-
-  test(
-    "renders the tool, the intent and the arguments of a tool without a built-in renderer",
-    () =>
+  test("leaves the transcript alone when the extension is not configured", () =>
     expect(
-      FakePi.renderCall(
-        start(),
-        {|{"tool": "echo", "intent": "Say hi", "arguments": {"words": ["hi"]}}|},
+      Js.Json.stringify(
+        FakePi.project(start(~settings=None, ()), systemMessage),
       ),
     )
-    |> toEqual([
-         "<toolTitle>*tool_call* <accent>echo\n<muted>Say hi\n<dim>{\"words\":[\"hi\"]}",
-       ])
+    |> toEqual(Js.Json.stringify(Js.Json.parseExn(systemMessage)))
+  );
+});
+
+describe("intents", () => {
+  testPromise("gives the tool its arguments without the intent", () =>
+    FakePi.call(start(), "read", {|{"path": "a"}|})
+    |> resolvesTo(toEqual({|ran read {"path":"a"}|}))
   );
 
-  let editCall = {|{"tool": "edit", "intent": "Fix a typo", "arguments": {"path": "a"}}|};
-
-  test("renders a built-in tool with its own renderer under the intent", () =>
-    expect(FakePi.renderCall(start(), editCall))
-    |> toEqual([
-         {js|<muted>tool_call · Fix a typo|js},
-         "edit call {\"path\":\"a\"} in /tmp #1 last=none",
-       ])
+  testPromise("removes the intent from the message pi keeps", () =>
+    FakePi.respond(
+      start(),
+      [("a", "read", {|{"path": "a", "_intent": "Read it"}|})],
+    )
+    |> Js.Promise.then_(((message, _)) =>
+         Js.Promise.resolve(
+           Transcript.toolCalls(message)
+           |> List.map((call: Transcript.toolCall) =>
+                Js.Json.stringify(call.arguments)
+              ),
+         )
+       )
+    |> resolvesTo(toEqual([{|{"path":"a"}|}]))
   );
 
-  test(
-    "keeps the state and the previous component of the built-in renderer", () => {
-    let fake = start();
-    let state = FakePi.rendererState();
-    ignore(FakePi.renderCall(~state, fake, editCall));
-    expect(FakePi.renderCall(~state, fake, editCall))
-    |> toEqual([
-         {js|<muted>tool_call · Fix a typo|js},
-         "edit call {\"path\":\"a\"} in /tmp #2 last=edit call {\"path\":\"a\"} in /tmp #1 last=none",
-       ]);
+  testPromise("blocks the calls without a valid intent", () =>
+    FakePi.respond(
+      start(),
+      [
+        ("a", "read", {|{"path": "a"}|}),
+        ("b", "read", {|{"path": "b", "_intent": "  "}|}),
+        ("c", "edit", {|{"path": "c", "_intent": 3}|}),
+        ("d", "read", {|{"path": "d", "_intent": "Read d"}|}),
+      ],
+    )
+    |> Js.Promise.then_(((_, texts)) => Js.Promise.resolve(texts))
+    |> resolvesTo(
+         toEqual([
+           missingIntent("read"),
+           missingIntent("read") ++ " The one given is empty.",
+           missingIntent("edit") ++ " \"_intent\" must be a string.",
+           {|ran read {"path":"d"}|},
+         ]),
+       )
+  );
+
+  testPromise("lets a tool keep its own _intent parameter", () => {
+    let fake = startWith(~tools=[ownIntent], {|["read", "own_intent"]|});
+    FakePi.startTurn(fake);
+    FakePi.respond(fake, [("a", "own_intent", {|{"_intent": "mine"}|})])
+    |> Js.Promise.then_(((_, texts)) =>
+         Js.Promise.resolve((texts, fake.notifications))
+       )
+    |> resolvesTo(toEqual(([{|ran own_intent {"_intent":"mine"}|}], [])));
   });
 
-  test("renders the result of a built-in tool with its own renderer", () =>
-    expect(
-      FakePi.renderResult(start(), ~details={|{"diff": "+a"}|}, editCall),
+  testPromise("takes the intents of the tools that take one only", () => {
+    let fake = startWith(~tools=[ownIntent], {|["read", "own_intent"]|});
+    FakePi.startTurn(fake);
+    FakePi.respond(
+      fake,
+      [
+        ("a", "own_intent", {|{"_intent": "mine"}|}),
+        ("b", "read", {|{"path": "b", "_intent": "Read b"}|}),
+      ],
     )
-    |> toEqual([
-         "edit result {\"diff\":\"+a\"} of {\"path\":\"a\"} expanded=true last=none",
-       ])
-  );
+    |> Js.Promise.then_(((_, texts)) => Js.Promise.resolve(texts))
+    |> resolvesTo(
+         toEqual([
+           {|ran own_intent {"_intent":"mine"}|},
+           {|ran read {"path":"b"}|},
+         ]),
+       );
+  });
 
-  test("leaves the result of other tools to the rendering of pi", () => {
+  testPromise("leaves a tool that already declares the same _intent", () => {
+    let enriched =
+      FakePi.builtin(
+        ~parameters=
+          {|{"type": "object", "properties": {"_intent": {"type": "string", "minLength": 1, "description": "Briefly explain why this tool call is necessary to achieve the user's current objective."}}, "required": ["_intent"]}|},
+        "enriched",
+        "A tool that already asks for an intent",
+      );
+    let fake = startWith(~tools=[enriched], {|["read", "enriched"]|});
+    FakePi.startTurn(fake);
+    FakePi.respond(fake, [("a", "enriched", {|{"_intent": "mine"}|})])
+    |> Js.Promise.then_(((_, texts)) => Js.Promise.resolve(texts))
+    |> resolvesTo(toEqual([{|ran enriched {"_intent":"mine"}|}]));
+  });
+
+  test("leaves the messages without tool calls", () => {
+    let message = Js.Json.parseExn({|{"role": "user", "content": "hi"}|});
+    expect(FakePi.finalize(start(), message) === message) |> toBe(true);
+  });
+
+  test("sends the same transcript for the same history", () => {
     let fake = start();
-    expect(() =>
-      FakePi.renderResult(
+    let first = Js.Json.stringify(FakePi.project(fake, systemMessage));
+    expect(Js.Json.stringify(FakePi.project(fake, systemMessage)))
+    |> toEqual(first);
+  });
+
+  testPromise("requires an intent from late tools", () => {
+    let fake =
+      startWith(
+        ~tools=[FakePi.builtin("mcp__docs__search", "Search docs")],
+        {|["read", "mcp__docs__*"]|},
+      );
+    FakePi.startTurn(fake);
+    FakePi.respond(fake, [("a", "mcp__docs__search", {|{"path": "q"}|})])
+    |> Js.Promise.then_(((_, texts)) => Js.Promise.resolve(texts))
+    |> resolvesTo(toEqual([missingIntent("mcp__docs__search")]));
+  });
+
+  testPromise("does not reuse an intent across sessions", () => {
+    let fake = start();
+    ignore(
+      FakePi.finalize(
         fake,
-        ~details="null",
-        {|{"tool": "echo", "intent": "Say hi", "arguments": {}}|},
-      )
+        FakePi.assistantMessage([
+          ("a", "read", {|{"path": "a", "_intent": "Read"}|}),
+        ]),
+      ),
+    );
+    FakePi.startSession(~sessionId="session-2", fake);
+    FakePi.blockReason(~id="a", fake, "read")
+    |> resolvesTo(toEqual(Some(missingIntent("read"))));
+  });
+
+  testPromise("forgets the intents of calls that never ran", () => {
+    let fake = start();
+    ignore(
+      FakePi.finalize(
+        fake,
+        FakePi.assistantMessage([
+          ("a", "read", {|{"path": "a", "_intent": "Read"}|}),
+        ]),
+      ),
+    );
+    FakePi.endTurn(fake);
+    FakePi.blockReason(~id="a", fake, "read")
+    |> resolvesTo(toEqual(Some(missingIntent("read"))));
+  });
+
+  testPromise("restores the intents in the history sent to the model", () => {
+    let fake = start();
+    FakePi.respond(
+      fake,
+      [
+        ("a", "read", {|{"path": "a", "_intent": "Read a"}|}),
+        ("b", "read", {|{"path": "b"}|}),
+      ],
     )
-    |> toThrow;
+    |> Js.Promise.then_(((message, _)) =>
+         Js.Promise.resolve(
+           FakePi.project(fake, "[" ++ Js.Json.stringify(message) ++ "]")
+           |> Js.Json.decodeArray
+           |> Option.get
+           |> Array.to_list
+           |> List.concat_map(Transcript.toolCalls)
+           |> List.map((call: Transcript.toolCall) =>
+                Js.Json.stringify(call.arguments)
+              ),
+         )
+       )
+    |> resolvesTo(
+         toEqual([{|{"path":"a","_intent":"Read a"}|}, {|{"path":"b"}|}]),
+       );
   });
 });
 
 describe("strictIntent", () => {
-  let startStrict = () => startWithAsk(~strictIntent=true, ());
+  let startScript = (~strictIntent) =>
+    startWith(~strictIntent, ~tools=[script], {|["read", "script"]|});
 
-  List.iter(
-    ((parent, tool, expected)) =>
-      testPromise(
-        "blocks selected tools called without tool_call: " ++ tool, () =>
-        FakePi.blockReason(~parent?, startStrict(), tool)
-        |> resolvesTo(toEqual(expected))
-      ),
-    [
-      (None, "read", strictIntentReason("read")),
-      (Some("codemode-1"), "read", strictIntentReason("read")),
-      (None, "tool_call", None),
-      (None, "tool_find", None),
-      (None, "ask", None),
-    ],
-  );
-
-  testPromise("runs the tools called through tool_call", () =>
-    callThroughProxy(startStrict(), ~tool="read", ())
-    |> resolvesTo(toEqual("ran read"))
-  );
-
-  testPromise("blocks the calls of tool_call once it has finished", () => {
-    let fake = startStrict();
-    callThroughProxy(fake, ~tool="read", ())
-    |> Js.Promise.then_(_ =>
-         FakePi.blockReason(~parent="call", fake, "read")
-       )
-    |> resolvesTo(toEqual(strictIntentReason("read")));
+  testPromise("passes the intent of a call to the calls it makes", () => {
+    let fake = startScript(~strictIntent=true);
+    FakePi.startTurn(fake);
+    FakePi.call(fake, "script", "{}")
+    |> resolvesTo(toEqual({|ran read {"path":"a"}|}));
   });
 
-  testPromise("runs the tools a script calls through tool_call", () =>
-    FakePi.executeNested(
-      startStrict(),
-      ~parent="codemode-1",
-      "tool_call",
-      Js.Json.parseExn(
-        {|{"tool": "read", "intent": "Check the behavior", "arguments": {}}|},
-      ),
+  testPromise("blocks nested calls without an intent to inherit", () =>
+    FakePi.blockReason(
+      ~id="other/1",
+      ~parent="other",
+      startScript(~strictIntent=true),
+      "read",
     )
-    |> Js.Promise.then_((outcome: PiTool.outcome) =>
-         Js.Promise.resolve(FakePi.text(outcome.result))
+    |> resolvesTo(
+         toEqual(
+           Some(
+             {|Tool "read" was called by another tool that has no intent to pass on: call it directly with an "_intent" argument (strictIntent, pi-tool-manager)|},
+           ),
+         ),
        )
-    |> resolvesTo(toEqual("ran read"))
   );
 
-  testPromise("lets a script search the tools with tool_find", () =>
-    FakePi.executeNested(
-      startStrict(),
-      ~parent="codemode-1",
-      "tool_find",
-      Js.Json.parseExn({|{"query": "shell"}|}),
+  testPromise("allows nested calls without an intent by default", () =>
+    FakePi.blockReason(
+      ~id="other/1",
+      ~parent="other",
+      startScript(~strictIntent=false),
+      "read",
     )
-    |> Js.Promise.then_((outcome: PiTool.outcome) =>
-         Js.Promise.resolve(
-           Js.String.includes(
-             ~search="## count",
-             FakePi.text(outcome.result),
-           ),
-         )
-       )
-    |> resolvesTo(toEqual(true))
+    |> resolvesTo(toEqual(None))
   );
+
+  testPromise("asks for an intent on direct calls of model-only tools", () => {
+    let fake =
+      startWith(~strictIntent=true, ~tools=[ask], {|["read", "ask"]|});
+    FakePi.startTurn(fake);
+    FakePi.respond(fake, [("a", "ask", "{}")])
+    |> Js.Promise.then_(((_, texts)) => Js.Promise.resolve(texts))
+    |> resolvesTo(toEqual([missingIntent("ask")]));
+  });
 });
 
 describe("policies", () => {
@@ -551,30 +590,22 @@ describe("policies", () => {
     fake;
   };
 
-  testPromise("blocks denied tools", () =>
-    callThroughProxy(startWithPolicies(), ~tool="bash", ())
+  testPromise("blocks denied tools despite a valid intent", () =>
+    FakePi.call(startWithPolicies(), "bash", "{}")
     |> resolvesTo(
-         toContainString(
-           "bash is denied by the tool policy (pi-tool-manager)",
-         ),
+         toEqual("bash is denied by the tool policy (pi-tool-manager)"),
        )
   );
 
   testPromise("asks before running a tool, with the intent", () => {
     let fake = startWithPolicies(~answer=true, ());
-    callThroughProxy(
-      fake,
-      ~tool="edit",
-      ~intent="Fix the typo",
-      ~arguments={|{"path": "a"}|},
-      (),
-    )
+    FakePi.call(fake, "edit", ~intent="Fix the typo", {|{"path": "a"}|})
     |> Js.Promise.then_(text =>
          Js.Promise.resolve((text, fake.confirmations))
        )
     |> resolvesTo(
          toEqual((
-           "ran edit",
+           {|ran edit {"path":"a"}|},
            [
              (
                "Allow edit?",
@@ -586,14 +617,14 @@ describe("policies", () => {
   });
 
   testPromise("blocks a tool the user refuses", () =>
-    callThroughProxy(startWithPolicies(~answer=false, ()), ~tool="edit", ())
-    |> resolvesTo(toContainString("edit was not approved"))
+    FakePi.call(startWithPolicies(~answer=false, ()), "edit", "{}")
+    |> resolvesTo(toEqual("edit was not approved"))
   );
 
   testPromise("blocks tools to confirm without a user interface", () =>
-    callThroughProxy(startWithPolicies(), ~tool="edit", ())
+    FakePi.call(startWithPolicies(), "edit", "{}")
     |> resolvesTo(
-         toContainString(
+         toEqual(
            "edit needs a confirmation, which is not available without a user interface (pi-tool-manager)",
          ),
        )
@@ -602,79 +633,26 @@ describe("policies", () => {
   testPromise("applies the policies of the active preset", () => {
     let fake = startWithPolicies(~answer=true, ());
     FakePi.runCommand(fake, "tool-preset", "review");
-    FakePi.blockReason(fake, "edit")
+    FakePi.call(fake, "edit", "{}")
     |> resolvesTo(
-         toEqual(
-           Some("edit is denied by the tool policy (pi-tool-manager)"),
-         ),
+         toEqual("edit is denied by the tool policy (pi-tool-manager)"),
        );
   });
 });
 
 describe("audit log", () => {
-  let fields = [
-    "type",
-    "tool",
-    "intent",
-    "preset",
-    "decision",
-    "reason",
-    "status",
-    "sessionId",
-  ];
-
-  let summary = line => {
-    let event = Js.Json.decodeObject(Js.Json.parseExn(line)) |> Option.get;
-    List.filter_map(
-      key =>
-        Js.Dict.get(event, key)
-        |> Option.map(value => (key, Js.Json.stringify(value))),
-      fields,
-    );
-  };
-
-  let readEvents = file => {
-    let lines =
-      readFile(file)
-      |> String.trim
-      |> String.split_on_char('\n')
-      |> List.map(summary);
-    Node.remove(
-      file,
-      {
-        recursive: false,
-        force: true,
-      },
-    );
-    lines;
-  };
-
-  testPromise("records calls, decisions and selection changes", () => {
-    let file =
-      Node.joinPath(
-        Node.tmpdir(),
-        "pi-tool-manager-audit-" ++ Node.randomUUID() ++ ".jsonl",
-      );
+  testPromise("records calls, intents, decisions and selection changes", () => {
+    let file = tempFile();
     let fake =
-      start(
-        ~settings=
-          Some(
-            Printf.sprintf(
-              {|{
-  "baseTools": ["read", "edit"],
-  "presets": {"read-only": ["-edit"]},
-  "policies": {"edit": "deny"},
-  "audit": {"file": %s}
-}|},
-              Js.Json.stringify(Js.Json.string(file)),
-            ),
-          ),
-        (),
-      );
-    callThroughProxy(fake, ~tool="read", ~intent="Read the file", ())
-    |> Js.Promise.then_(_ =>
-         callThroughProxy(fake, ~tool="edit", ~intent="Fix the typo", ())
-       )
+      start(~settings=Some(auditSettings(~file, {|["read", "edit"]|})), ());
+    FakePi.respond(
+      fake,
+      [
+        ("a", "read", {|{"path": "a", "_intent": "Read the file"}|}),
+        ("b", "edit", {|{"path": "a", "_intent": "Fix the typo"}|}),
+        ("c", "read", {|{"path": "b"}|}),
+      ],
+    )
     |> Js.Promise.then_(_ => {
          FakePi.runCommand(fake, "tool-preset", "read-only");
          Js.Promise.resolve(readEvents(file));
@@ -684,7 +662,9 @@ describe("audit log", () => {
            [
              ("type", {|"tool_call"|}),
              ("tool", {|"read"|}),
+             ("toolCallId", {|"a"|}),
              ("intent", {|"Read the file"|}),
+             ("intentSource", {|"declared"|}),
              ("preset", "null"),
              ("decision", {|"allowed"|}),
              ("reason", "null"),
@@ -694,7 +674,9 @@ describe("audit log", () => {
            [
              ("type", {|"tool_call"|}),
              ("tool", {|"edit"|}),
+             ("toolCallId", {|"b"|}),
              ("intent", {|"Fix the typo"|}),
+             ("intentSource", {|"declared"|}),
              ("preset", "null"),
              ("decision", {|"blocked"|}),
              (
@@ -705,8 +687,64 @@ describe("audit log", () => {
              ("sessionId", {|"session-1"|}),
            ],
            [
+             ("type", {|"tool_call"|}),
+             ("tool", {|"read"|}),
+             ("toolCallId", {|"c"|}),
+             ("intent", "null"),
+             ("intentSource", "null"),
+             ("preset", "null"),
+             ("decision", {|"blocked"|}),
+             (
+               "reason",
+               Js.Json.stringify(Js.Json.string(missingIntent("read"))),
+             ),
+             ("status", "null"),
+             ("sessionId", {|"session-1"|}),
+           ],
+           [
              ("type", {|"selection"|}),
              ("preset", {|"read-only"|}),
+             ("sessionId", {|"session-1"|}),
+           ],
+         ]),
+       );
+  });
+
+  testPromise("marks the intents passed on to nested calls", () => {
+    let file = tempFile();
+    let fake =
+      start(
+        ~settings=Some(auditSettings(~file, {|["read", "script"]|})),
+        ~tools=[script],
+        (),
+      );
+    FakePi.startTurn(fake);
+    FakePi.call(~id="s", ~intent="Run the script", fake, "script", "{}")
+    |> Js.Promise.then_(_ => Js.Promise.resolve(readEvents(file)))
+    |> resolvesTo(
+         toEqual([
+           [
+             ("type", {|"tool_call"|}),
+             ("tool", {|"read"|}),
+             ("toolCallId", {|"s/1"|}),
+             ("intent", {|"Run the script"|}),
+             ("intentSource", {|"inherited"|}),
+             ("preset", "null"),
+             ("decision", {|"allowed"|}),
+             ("reason", "null"),
+             ("status", {|"success"|}),
+             ("sessionId", {|"session-1"|}),
+           ],
+           [
+             ("type", {|"tool_call"|}),
+             ("tool", {|"script"|}),
+             ("toolCallId", {|"s"|}),
+             ("intent", {|"Run the script"|}),
+             ("intentSource", {|"declared"|}),
+             ("preset", "null"),
+             ("decision", {|"allowed"|}),
+             ("reason", "null"),
+             ("status", {|"success"|}),
              ("sessionId", {|"session-1"|}),
            ],
          ]),
@@ -756,58 +794,12 @@ describe("command-line tool environment", () => {
     );
 
   testPromise("hides the variables that are not allowed", () =>
-    callThroughProxy(
-      startWithEnvironment(),
-      ~tool="show_env",
-      ~arguments={|{"name": "HOME"}|},
-      (),
-    )
+    FakePi.call(startWithEnvironment(), "show_env", {|{"name": "HOME"}|})
     |> resolvesTo(toEqual("Exit code: 1"))
   );
 
   testPromise("passes the env of the tool", () =>
-    callThroughProxy(
-      startWithEnvironment(),
-      ~tool="show_env",
-      ~arguments={|{"name": "EXTRA"}|},
-      (),
-    )
+    FakePi.call(startWithEnvironment(), "show_env", {|{"name": "EXTRA"}|})
     |> resolvesTo(toEqual("stdout:\nyes\n\nExit code: 0"))
-  );
-});
-
-describe("tool_find", () => {
-  testPromise("leaves out the tools tool_call cannot call", () =>
-    FakePi.call(startWithAsk(), "tool_find", {|{"query": "ask user"}|})
-    |> Js.Promise.then_(result => Js.Promise.resolve(FakePi.text(result)))
-    |> resolvesTo(toEqual("No matching tools found."))
-  );
-
-  testPromise("searches the selected tools only", () =>
-    FakePi.call(start(), "tool_find", {|{"query": "shell"}|})
-    |> Js.Promise.then_(result => {
-         let text = FakePi.text(result);
-         Js.Promise.resolve((
-           Js.String.includes(~search="## count", text),
-           Js.String.includes(~search="## bash", text),
-         ));
-       })
-    |> resolvesTo(toEqual((true, false)))
-  );
-
-  testPromise("leaves out the proxy tools", () =>
-    FakePi.call(
-      start(~settings=Some(settings(~baseTools={|["*"]|}, ())), ()),
-      "tool_find",
-      {|{"query": "tool intent"}|},
-    )
-    |> Js.Promise.then_(result => {
-         let text = FakePi.text(result);
-         Js.Promise.resolve((
-           Js.String.includes(~search="## tool_call", text),
-           Js.String.includes(~search="## tool_find", text),
-         ));
-       })
-    |> resolvesTo(toEqual((false, false)))
   );
 });

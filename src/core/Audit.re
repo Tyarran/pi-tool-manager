@@ -12,7 +12,7 @@ type call = {
   tool: string,
   toolCallId: string,
   parentToolCallId: option(string),
-  intent: option(string),
+  intent: option(Intent.t),
   preset: option(string),
   arguments: Js.Json.t,
   decision,
@@ -62,6 +62,25 @@ let reason = decision =>
   | Approved => None
   };
 
+let sourceName = (source: Intent.source) =>
+  switch (source) {
+  | Declared => "declared"
+  | Inherited => "inherited"
+  };
+
+let intentFields = (intent: option(Intent.t)) => [
+  (
+    "intent",
+    optionalText(Option.map((intent: Intent.t) => intent.text, intent)),
+  ),
+  (
+    "intentSource",
+    optionalText(
+      Option.map((intent: Intent.t) => sourceName(intent.source), intent),
+    ),
+  ),
+];
+
 let object_ = fields => Js.Json.object_(Js.Dict.fromList(fields));
 
 let outcomeFields = outcome =>
@@ -82,7 +101,9 @@ let callEvent = (config: config, ~timestamp, ~sessionId, call: call, outcome) =>
       ("tool", text(call.tool)),
       ("toolCallId", text(call.toolCallId)),
       ("parentToolCallId", optionalText(call.parentToolCallId)),
-      ("intent", optionalText(call.intent)),
+    ]
+    @ intentFields(call.intent)
+    @ [
       ("preset", optionalText(call.preset)),
       ("decision", text(decisionName(call.decision))),
       ("reason", optionalText(reason(call.decision))),

@@ -5,7 +5,11 @@ let call = (~decision=Audit.Allowed, ()) => {
   Audit.tool: "edit",
   toolCallId: "call/1",
   parentToolCallId: Some("call"),
-  intent: Some("Fix the typo"),
+  intent:
+    Some({
+      text: "Fix the typo",
+      source: Inherited,
+    }),
   preset: None,
   arguments: Helpers.json({|{"path": "a"}|}),
   decision,
@@ -37,7 +41,7 @@ describe("Audit.callEvent", () => {
       ),
     )
     |> toEqual(
-         {|{"timestamp":"2026-12-01T00:00:00.000Z","sessionId":"s","type":"tool_call","tool":"edit","toolCallId":"call/1","parentToolCallId":"call","intent":"Fix the typo","preset":null,"decision":"allowed","reason":null,"durationMs":42,"status":"success"}|},
+         {|{"timestamp":"2026-12-01T00:00:00.000Z","sessionId":"s","type":"tool_call","tool":"edit","toolCallId":"call/1","parentToolCallId":"call","intent":"Fix the typo","intentSource":"inherited","preset":null,"decision":"allowed","reason":null,"durationMs":42,"status":"success"}|},
        )
   );
 
@@ -50,7 +54,7 @@ describe("Audit.callEvent", () => {
       ),
     )
     |> toEqual(
-         {|{"timestamp":"2026-12-01T00:00:00.000Z","sessionId":"s","type":"tool_call","tool":"edit","toolCallId":"call/1","parentToolCallId":"call","intent":"Fix the typo","preset":null,"decision":"blocked","reason":"edit is denied","durationMs":null,"status":null,"arguments":{"path":"a"}}|},
+         {|{"timestamp":"2026-12-01T00:00:00.000Z","sessionId":"s","type":"tool_call","tool":"edit","toolCallId":"call/1","parentToolCallId":"call","intent":"Fix the typo","intentSource":"inherited","preset":null,"decision":"blocked","reason":"edit is denied","durationMs":null,"status":null,"arguments":{"path":"a"}}|},
        )
   );
 });

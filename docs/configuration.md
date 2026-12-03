@@ -25,7 +25,7 @@ The extension reads the `pi-tool-manager` key from pi's settings: `~/.pi/agent/s
 | `tools` | object | [Command-line tools](command-tools.md) to register. |
 | `policies` / `presetPolicies` / `defaultPolicy` | object / object / string | Confirm or deny selected tools. See [Policies](#policies). |
 | `audit` | object | Write an [audit log](how-it-works.md#audit-log) of the tool calls. |
-| `strictIntent` | boolean | Require every call to a selected tool to go through `tool_call`. See [strictIntent](how-it-works.md#strictintent). |
+| `strictIntent` | boolean | Block the calls other tools make without an intent to inherit. See [Calls made by other tools](how-it-works.md#calls-made-by-other-tools). |
 | `inheritEnv` / `allowedEnv` | boolean / string[] | Default [environment](command-tools.md#tool-definition) of the command-line tools. |
 
 ## Preset entries
@@ -83,7 +83,7 @@ A selected tool runs without asking by default. `policies` changes that for some
 | Permission | Effect |
 |---|---|
 | `allow` | The tool runs. |
-| `ask` | pi asks you to confirm the call, showing the tool, its arguments and the intent of the `tool_call`. Without a user interface, for example in print mode, the call is blocked. |
+| `ask` | pi asks you to confirm the call, showing the tool, its arguments and the intent of the call. Without a user interface, for example in print mode, the call is blocked. |
 | `deny` | The call is blocked, even though the tool is selected. |
 
 - Policies only apply to selected tools: a tool outside the selection is always blocked.

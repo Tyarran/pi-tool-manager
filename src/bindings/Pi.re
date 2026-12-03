@@ -17,12 +17,6 @@ type level = [
   | `error
 ];
 
-type namespace = {
-  name: string,
-  description: option(string),
-  instructions: option(string),
-};
-
 type annotations = {
   readOnlyHint: option(bool),
   destructiveHint: option(bool),
@@ -31,9 +25,7 @@ type annotations = {
 
 type toolInfo = {
   name: string,
-  description: string,
   parameters: Js.Json.t,
-  namespace: option(namespace),
   exposure: option(string),
   annotations: option(annotations),
 };
@@ -50,10 +42,14 @@ type toolCall = {
   input: Js.Json.t,
 };
 
-type toolResult = {
+type toolExecutionEnd = {
   toolCallId: string,
   isError: bool,
 };
+
+type transcript = {messages: array(Js.Json.t)};
+
+type finalized = {message: Js.Json.t};
 
 type exposure =
   | Direct
@@ -80,9 +76,44 @@ let exposureOf = (tool: toolInfo) =>
 
 [@mel.send] external sessionId: sessionManager => string = "getSessionId";
 
+[@mel.send] external branch: sessionManager => array(Js.Json.t) = "getBranch";
+
 [@mel.send]
-external onToolResult:
-  (api, [@mel.as "tool_result"] _, (toolResult, context) => unit) => unit =
+external appendEntry: (api, string, Js.Json.t) => unit = "appendEntry";
+
+[@mel.send]
+external onToolExecutionEnd:
+  (
+    api,
+    [@mel.as "tool_execution_end"] _,
+    (toolExecutionEnd, context) => unit
+  ) =>
+  unit =
+  "on";
+
+[@mel.send]
+external onTurnEnd:
+  (api, [@mel.as "turn_end"] _, (Js.Json.t, context) => unit) => unit =
+  "on";
+
+[@mel.send]
+external onContextWithSystem:
+  (
+    api,
+    [@mel.as "context_with_system"] _,
+    (transcript, context) => Js.Undefined.t(transcript)
+  ) =>
+  unit =
+  "on";
+
+[@mel.send]
+external onMessageEnd:
+  (
+    api,
+    [@mel.as "message_end"] _,
+    (finalized, context) => Js.Undefined.t(finalized)
+  ) =>
+  unit =
   "on";
 
 [@mel.send]
