@@ -23,14 +23,16 @@ While the model is still writing a call, pi draws it with its raw arguments, `_i
 
 ### Display
 
-Each tool call that takes an intent shows it on a discreet line of its own in the conversation:
+The intents of an answer show together, one discreet line per call, just above the answer:
 
 ```text
 ◆ Read the configuration file
 ◆ Fix the typo
 ```
 
-The line appears as soon as the model starts the call, and fills in while the model writes the intent. pi places the lines of an answer above that answer, in the order of its calls, so the intents of parallel calls show together before the tools. The tools themselves are drawn by pi and their own renderers, exactly as without the extension: an `edit` keeps its diff, a `bash` its live output. Calls without an intent leave an empty line; they show as tool errors.
+The lines appear while the model writes the intents, in the order of the calls. pi places them above the answer, so the intents of parallel calls come before the tools. The tools themselves are drawn by pi and their own renderers, exactly as without the extension: an `edit` keeps its diff, a `bash` its live output. Calls without an intent are not listed; they show as tool errors, and an answer without any intent adds nothing.
+
+While the agent works, pi's working message (`Working…`) shows the current intent instead: the one the model is writing, then the one of the running tool. With parallel calls, it shows the intent of the last tool that started. Calls made by another tool keep the intent of that tool. The default message comes back at the end of the turn.
 
 ## A strict whitelist
 

@@ -42,6 +42,11 @@ type toolCall = {
   input: Js.Json.t,
 };
 
+type toolExecutionStart = {
+  toolCallId: string,
+  parentToolCallId: option(string),
+};
+
 type toolExecutionEnd = {
   toolCallId: string,
   isError: bool,
@@ -91,6 +96,28 @@ let exposureOf = (tool: toolInfo) =>
 
 [@mel.send]
 external appendEntry: (api, string, Js.Json.t) => unit = "appendEntry";
+
+[@mel.send]
+external onToolExecutionStart:
+  (
+    api,
+    [@mel.as "tool_execution_start"] _,
+    (toolExecutionStart, context) => unit
+  ) =>
+  unit =
+  "on";
+
+[@mel.send]
+external onAgentEnd:
+  (api, [@mel.as "agent_end"] _, (Js.Json.t, context) => unit) => unit =
+  "on";
+
+[@mel.send]
+external workingMessage: (ui, Js.Undefined.t(string)) => unit =
+  "setWorkingMessage";
+
+let setWorkingMessage = (ui, message) =>
+  workingMessage(ui, Js.Undefined.fromOption(message));
 
 [@mel.send]
 external onToolExecutionEnd:

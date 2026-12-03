@@ -14,6 +14,7 @@ type t = {
   mutable confirmations: list((string, string)),
   mutable entries: list(Js.Json.t),
   mutable sessionId: string,
+  mutable workingMessages: list(option(string)),
   entryRenderers: Hashtbl.t(string, entryRenderer),
 }
 and entryRenderer =
@@ -34,6 +35,7 @@ type api = {
 type ui = {
   notify: (string, string) => unit,
   confirm: (string, string) => Js.Promise.t(bool),
+  setWorkingMessage: Js.Undefined.t(string) => unit,
 };
 
 type sessionManager = {
@@ -116,6 +118,7 @@ let create = settings => {
     confirmations: [],
     entries: [],
     sessionId: "session-1",
+    workingMessages: [],
     entryRenderers: Hashtbl.create(2),
   };
   List.iter(
@@ -196,6 +199,9 @@ let context = fake => {
         fake.confirmations = fake.confirmations @ [(title, message)];
         Js.Promise.resolve(Option.value(fake.answer, ~default=false));
       },
+      setWorkingMessage: message =>
+        fake.workingMessages =
+          fake.workingMessages @ [Js.Undefined.toOption(message)],
     }),
   hasUI: Option.is_some(fake.answer),
   sessionManager:
@@ -311,7 +317,15 @@ let rec toolContext = (fake, ~parent) =>
     executeTool: (name, args, _options) =>
       executeNested(fake, ~parent, name, args),
   })
-and run = (fake, ~id, ~parent=?, ~available, name, args) =>
+and run = (fake, ~id, ~parent=?, ~available, name, args) => {
+  emit(
+    fake,
+    "tool_execution_start",
+    {
+      Pi.toolCallId: id,
+      parentToolCallId: parent,
+    },
+  );
   switch (Hashtbl.find_opt(fake.tools, name)) {
   | Some(tool) when available(tool) =>
     blockReason(~id, ~parent?, ~input=args, fake, name)
@@ -331,7 +345,8 @@ and run = (fake, ~id, ~parent=?, ~available, name, args) =>
     |> Js.Promise.then_(ended(fake, id))
   | Some(_)
   | None => ended(fake, id, PiTool.failure("Tool " ++ name ++ " not found"))
-  }
+  };
+}
 and executeNested = (fake, ~parent, name, args) =>
   run(fake, ~id=parent ++ "/1", ~parent, ~available=isCallable, name, args);
 

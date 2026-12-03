@@ -53,7 +53,7 @@ const testTools = (received) => (pi) => {
   });
 };
 
-const startSession = async ({ responses, sessionManager, strictIntent = false, received = [] }) => {
+const startSession = async ({ responses, sessionManager, strictIntent = false, received = [], uiContext }) => {
   const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
   faux.setResponses(responses);
   const settingsManager = SettingsManager.inMemory(settings(strictIntent));
@@ -84,7 +84,7 @@ const startSession = async ({ responses, sessionManager, strictIntent = false, r
     sessionManager: sessionManager ?? SessionManager.inMemory(directory),
     settingsManager,
   });
-  await session.bindExtensions({});
+  await session.bindExtensions(uiContext ? { uiContext } : {});
   return { session, faux, received };
 };
 
@@ -186,6 +186,21 @@ test("the intents of an answer show in one block, added while it streams, untouc
     .render(60)
     .map((line) => line.replace(/\x1b\[[0-9;]*m/g, "").trim());
   assert.deepEqual(lines, ["", "◆ Echo a", "◆ Echo b"]);
+  session.dispose();
+});
+
+test("the working message shows the intents, then goes back to the default", async () => {
+  const messages = [];
+  const uiContext = new Proxy(
+    { setWorkingMessage: (message) => messages.push(message) },
+    { get: (target, key) => target[key] ?? (() => undefined) },
+  );
+  const { session } = await startSession({ responses: [parallelCalls(), fauxAssistantMessage("done")], uiContext });
+  await session.prompt("go");
+  assert.ok(messages.includes("Echo a"));
+  assert.ok(messages.includes("Echo b"));
+  assert.equal(messages.at(-1), undefined);
+  assert.ok(messages.every((message) => message === undefined || !message.includes("_intent")));
   session.dispose();
 });
 

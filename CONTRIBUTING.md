@@ -72,10 +72,11 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 
 | Module | Responsibility |
 |---|---|
-| `State` | The only module-level mutable state: configuration, session, intent ledger, known and streamed intents, reported schemas, audit session, log directory |
+| `State` | The only module-level mutable state: configuration, session, intent ledger, known, streamed and running intents, reported schemas, audit session, log directory |
 | `Tools` | The tools registered in pi, read once per event: names, lookup by name, whether a tool takes an intent |
 | `Guard` | Keeps the active tools in sync, and decides each call: intent, selection, `strictIntent`, policies and confirmation |
 | `IntentMiddleware` | Adds `_intent` to the declarations and history sent to the model, takes it out of finished answers, keeps the ledger up to date, and draws the intent block of each call |
+| `WorkingIntent` | Shows the current intent in pi's working message |
 | `AuditLog` | Writes the audit events |
 | `Commands` | `/tool-preset` and `/tool` |
 | `CommandTools` | Registration of the command-line tools |

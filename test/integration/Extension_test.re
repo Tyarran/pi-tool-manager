@@ -619,6 +619,47 @@ describe("intent display", () => {
   });
 });
 
+describe("working message", () => {
+  let answer = [
+    ("a", "read", {|{"path": "a", "_intent": "Read a"}|}),
+    ("b", "read", {|{"path": "b"}|}),
+    ("c", "edit", {|{"path": "c", "_intent": "Fix c"}|}),
+  ];
+
+  test("shows each intent while the model writes it", () => {
+    let fake = start();
+    FakePi.stream(fake, answer);
+    expect(fake.workingMessages)
+    |> toEqual([Some("Read a"), Some("Fix c")]);
+  });
+
+  testPromise(
+    "shows the intent of the running tool, then the default message", () => {
+    let fake = start();
+    FakePi.respond(fake, answer)
+    |> Js.Promise.then_(_ => Js.Promise.resolve(fake.workingMessages))
+    |> resolvesTo(
+         toEqual([Some("Read a"), None, Some("Fix c"), None, None]),
+       );
+  });
+
+  testPromise("keeps the intent of the calling tool during nested calls", () => {
+    let fake = startWith(~tools=[script], {|["read", "script"]|});
+    FakePi.startTurn(fake);
+    FakePi.call(~id="s", ~intent="Run the script", fake, "script", "{}")
+    |> Js.Promise.then_(_ => Js.Promise.resolve(fake.workingMessages))
+    |> resolvesTo(toEqual([Some("Run the script"), None, None]));
+  });
+
+  testPromise("leaves the working message alone when not configured", () => {
+    let fake = start(~settings=None, ());
+    FakePi.stream(fake, answer);
+    FakePi.respond(fake, answer)
+    |> Js.Promise.then_(_ => Js.Promise.resolve(fake.workingMessages))
+    |> resolvesTo(toEqual([]));
+  });
+});
+
 describe("strictIntent", () => {
   let startScript = (~strictIntent) =>
     startWith(~strictIntent, ~tools=[script], {|["read", "script"]|});

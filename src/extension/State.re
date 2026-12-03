@@ -26,6 +26,8 @@ let streamedIntents = ref(Names.Map.empty);
 
 let intentGroups = ref(Names.Map.empty);
 
+let runningIntentList = ref([]);
+
 let openGroup = ref(None);
 
 let auditState =
@@ -48,7 +50,13 @@ let startIntents = (~sessionId) => {
   streamedIntents := Names.Map.empty;
   intentGroups := Names.Map.empty;
   openGroup := None;
+  runningIntentList := [];
 };
+
+let runningIntents = () => runningIntentList^;
+
+let updateRunningIntents = change =>
+  runningIntentList := change(runningIntentList^);
 
 let rememberIntents = declared =>
   knownIntents :=

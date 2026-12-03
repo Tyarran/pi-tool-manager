@@ -40,6 +40,11 @@ let joinGroup: string => bool;
 
 let closeGroup: unit => unit;
 
+let runningIntents: unit => list((string, string));
+
+let updateRunningIntents:
+  (list((string, string)) => list((string, string))) => unit;
+
 let group: string => list(string);
 
 let displayedIntent: string => option(string);

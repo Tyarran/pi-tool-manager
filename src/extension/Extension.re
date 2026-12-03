@@ -20,6 +20,7 @@ let start = (pi, context: Pi.context) => {
 let activate = pi => {
   Pi.onSessionStart(pi, (_event, context) => start(pi, context));
   IntentMiddleware.register(pi);
+  WorkingIntent.register(pi);
   Guard.register(pi);
   Commands.register(pi);
 };

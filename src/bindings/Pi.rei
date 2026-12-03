@@ -42,6 +42,11 @@ type toolCall = {
   input: Js.Json.t,
 };
 
+type toolExecutionStart = {
+  toolCallId: string,
+  parentToolCallId: option(string),
+};
+
 type toolExecutionEnd = {
   toolCallId: string,
   isError: bool,
@@ -82,7 +87,13 @@ let branch: sessionManager => array(Js.Json.t);
 
 let appendEntry: (api, string, Js.Json.t) => unit;
 
+let onToolExecutionStart: (api, (toolExecutionStart, context) => unit) => unit;
+
 let onToolExecutionEnd: (api, (toolExecutionEnd, context) => unit) => unit;
+
+let onAgentEnd: (api, (Js.Json.t, context) => unit) => unit;
+
+let setWorkingMessage: (ui, option(string)) => unit;
 
 let onTurnEnd: (api, (Js.Json.t, context) => unit) => unit;
 
