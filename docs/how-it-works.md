@@ -13,6 +13,10 @@ The agent only sees two tools:
 
 Both are also callable from other tools, so a `codemode` script can call `tools.tool_call(...)` and `tools.tool_find(...)`. Neither can call the other through `tool_call`.
 
+### Display
+
+A `tool_call` to one of pi's built-in tools (`read`, `bash`, `powershell`, `edit`, `write`, `grep`, `find`, `ls`) is drawn by pi's renderer of that tool, under a line with the intent: an `edit` shows its diff, a `bash` its output as it runs. Extensions that redraw built-in tools, such as pi-pigment, do not apply to these calls. Other tools, such as MCP tools or the tools of other extensions, keep a summary of the tool, the intent and the arguments, and the plain text of their result: pi gives extensions no access to their renderers.
+
 The selected tools stay active so that `tool_call` can reach them, but their declarations are hidden from the model. The description of `tool_call` lists them with their guidelines. When a call is rejected before running, for example because of invalid arguments, the result includes the expected parameter schema so the agent can correct itself.
 
 Selected tools that other tools cannot call, such as `model-only` tools that ask the user or orchestrate other tools, keep their declaration: the agent calls them directly, and neither `tool_call` nor `tool_find` lists them.

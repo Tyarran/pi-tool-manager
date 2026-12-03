@@ -36,6 +36,25 @@ type loadoutChanges = {
   hiddenDeclarations: array(string),
 };
 
+type renderContext;
+
+type renderOptions;
+
+type renderedResult;
+
+type rendererState;
+
+type renderCall = (Js.Json.t, PiTui.theme, renderContext) => PiTui.component;
+
+type renderResult =
+  (renderedResult, renderOptions, PiTui.theme, renderContext) =>
+  PiTui.component;
+
+type renderers = {
+  renderCall: option(renderCall),
+  renderResult: option(renderResult),
+};
+
 type execute('params) =
   (
     string,
@@ -57,7 +76,8 @@ type definition('params) = {
   defaultActive: option(bool),
   reachesTools: option(Js.Dict.t(Js.Json.t) => reach),
   prepareLoadout: option(loadout => loadoutChanges),
-  renderCall: option((Js.Json.t, PiTui.theme, Js.Json.t) => PiTui.component),
+  renderCall: option(renderCall),
+  renderResult: option(renderResult),
   execute: execute('params),
 };
 
@@ -74,6 +94,7 @@ let define =
       ~reachesTools=?,
       ~prepareLoadout=?,
       ~renderCall=?,
+      ~renderResult=?,
       execute,
     ) => {
   name,
@@ -87,6 +108,7 @@ let define =
   reachesTools,
   prepareLoadout,
   renderCall,
+  renderResult,
   execute,
 };
 
@@ -147,3 +169,73 @@ let someTools = names => reachOf(names);
 [@mel.send]
 external promptGuidelines: (loadout, string) => array(string) =
   "getPromptGuidelines";
+
+[@mel.get] external renderArguments: renderContext => Js.Json.t = "args";
+
+[@mel.get] external renderCwd: renderContext => string = "cwd";
+
+[@mel.get]
+external rendererStates: renderContext => Js.Dict.t('state) = "state";
+
+external toRendererState: Js.t({.}) => rendererState = "%identity";
+
+let emptyRendererState = () => toRendererState(Js.Obj.empty());
+
+type renderOverrides = {
+  args: Js.Json.t,
+  state: rendererState,
+  lastComponent: option(PiTui.component),
+};
+
+[@mel.scope "Object"]
+external assignContext:
+  ([@mel.as {json|{}|json}] _, renderContext, renderOverrides) => renderContext =
+  "assign";
+
+let withRenderState = (context, ~args, ~state, ~lastComponent) =>
+  assignContext(
+    context,
+    {
+      args,
+      state,
+      lastComponent,
+    },
+  );
+
+[@mel.module "@earendil-works/pi-coding-agent"]
+external readDefinition: string => renderers = "createReadToolDefinition";
+
+[@mel.module "@earendil-works/pi-coding-agent"]
+external bashDefinition: string => renderers = "createBashToolDefinition";
+
+[@mel.module "@earendil-works/pi-coding-agent"]
+external powershellDefinition: string => renderers =
+  "createPowerShellToolDefinition";
+
+[@mel.module "@earendil-works/pi-coding-agent"]
+external editDefinition: string => renderers = "createEditToolDefinition";
+
+[@mel.module "@earendil-works/pi-coding-agent"]
+external writeDefinition: string => renderers = "createWriteToolDefinition";
+
+[@mel.module "@earendil-works/pi-coding-agent"]
+external grepDefinition: string => renderers = "createGrepToolDefinition";
+
+[@mel.module "@earendil-works/pi-coding-agent"]
+external findDefinition: string => renderers = "createFindToolDefinition";
+
+[@mel.module "@earendil-works/pi-coding-agent"]
+external lsDefinition: string => renderers = "createLsToolDefinition";
+
+let builtInRenderers = (name, ~cwd) =>
+  switch (name) {
+  | "read" => Some(readDefinition(cwd))
+  | "bash" => Some(bashDefinition(cwd))
+  | "powershell" => Some(powershellDefinition(cwd))
+  | "edit" => Some(editDefinition(cwd))
+  | "write" => Some(writeDefinition(cwd))
+  | "grep" => Some(grepDefinition(cwd))
+  | "find" => Some(findDefinition(cwd))
+  | "ls" => Some(lsDefinition(cwd))
+  | _ => None
+  };

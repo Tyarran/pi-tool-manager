@@ -77,6 +77,7 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 | `AuditLog` | Writes the audit events |
 | `Commands` | `/tool-preset` and `/tool` |
 | `ToolCall`, `ToolFind`, `CommandTools` | Registration of the tools |
+| `ToolCallRender` | Draws a `tool_call` with the renderers of the built-in tool it runs, or a summary for other tools |
 | `Runner` | Runs a process, bounds its output and kills its process group |
 | `Logs` | Private files holding the full output of truncated commands |
 | `Extension` | Entry point: wires everything together, nothing else |

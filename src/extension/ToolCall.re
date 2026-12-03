@@ -4,8 +4,6 @@ type params = {
   arguments: option(Js.Json.t),
 };
 
-let maxSummaryLength = 300;
-
 let emptyArguments = Js.Json.object_(Js.Dict.empty());
 
 let expectedParameters = (pi, name, outcome: PiTool.outcome) =>
@@ -59,34 +57,6 @@ let execute = (pi, ~selection, id, params, signal, onUpdate, context) =>
          Js.Promise.resolve(resultOf(pi, params.tool, outcome))
        )
   };
-
-let renderCall = (args, theme, _context) => {
-  let field = key =>
-    Option.bind(Js.Json.decodeObject(args), fields =>
-      Js.Dict.get(fields, key)
-    );
-  let text = key => Option.bind(field(key), Js.Json.decodeString);
-  let header =
-    PiTui.fg(theme, `toolTitle, PiTui.bold(theme, Proxy.toolCall))
-    ++ " "
-    ++ PiTui.fg(theme, `accent, Option.value(text("tool"), ~default="…"));
-  [
-    Some(header),
-    Option.map(PiTui.fg(theme, `muted), text("intent")),
-    Option.map(
-      json =>
-        PiTui.fg(
-          theme,
-          `dim,
-          Catalog.summary(~maxLength=maxSummaryLength, json),
-        ),
-      field("arguments"),
-    ),
-  ]
-  |> List.filter_map(Fun.id)
-  |> String.concat("\n")
-  |> PiTui.text;
-};
 
 let prepareLoadout = loadout => {
   let callable =
@@ -148,7 +118,8 @@ let register = (pi, ~selection) =>
       ~defaultActive=false,
       ~reachesTools,
       ~prepareLoadout,
-      ~renderCall,
+      ~renderCall=ToolCallRender.renderCall,
+      ~renderResult=ToolCallRender.renderResult,
       (id, params, signal, onUpdate, context) =>
       execute(pi, ~selection, id, params, signal, onUpdate, context)
     ),

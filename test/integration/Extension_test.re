@@ -407,23 +407,61 @@ describe("tool_call", () => {
        )
   );
 
-  test("renders the tool, the intent and the arguments", () => {
-    let rendered =
-      switch (FakePi.find(start(), "tool_call").renderCall) {
-      | Some(render) =>
-        render(
-          Js.Json.parseExn(
-            {|{"tool": "edit", "intent": "Fix a typo", "arguments": {"path": "a"}}|},
-          ),
-          FakePi.theme,
-          Js.Json.null,
-        )
-      | None => failwith("tool_call must render its calls")
-      };
-    expect(FakePi.renderedText(rendered).text)
-    |> toEqual(
-         "<toolTitle>*tool_call* <accent>edit\n<muted>Fix a typo\n<dim>{\"path\":\"a\"}",
-       );
+  test(
+    "renders the tool, the intent and the arguments of a tool without a built-in renderer",
+    () =>
+    expect(
+      FakePi.renderCall(
+        start(),
+        {|{"tool": "echo", "intent": "Say hi", "arguments": {"words": ["hi"]}}|},
+      ),
+    )
+    |> toEqual([
+         "<toolTitle>*tool_call* <accent>echo\n<muted>Say hi\n<dim>{\"words\":[\"hi\"]}",
+       ])
+  );
+
+  let editCall = {|{"tool": "edit", "intent": "Fix a typo", "arguments": {"path": "a"}}|};
+
+  test("renders a built-in tool with its own renderer under the intent", () =>
+    expect(FakePi.renderCall(start(), editCall))
+    |> toEqual([
+         {js|<muted>tool_call · Fix a typo|js},
+         "edit call {\"path\":\"a\"} in /tmp #1 last=none",
+       ])
+  );
+
+  test(
+    "keeps the state and the previous component of the built-in renderer", () => {
+    let fake = start();
+    let state = FakePi.rendererState();
+    ignore(FakePi.renderCall(~state, fake, editCall));
+    expect(FakePi.renderCall(~state, fake, editCall))
+    |> toEqual([
+         {js|<muted>tool_call · Fix a typo|js},
+         "edit call {\"path\":\"a\"} in /tmp #2 last=edit call {\"path\":\"a\"} in /tmp #1 last=none",
+       ]);
+  });
+
+  test("renders the result of a built-in tool with its own renderer", () =>
+    expect(
+      FakePi.renderResult(start(), ~details={|{"diff": "+a"}|}, editCall),
+    )
+    |> toEqual([
+         "edit result {\"diff\":\"+a\"} of {\"path\":\"a\"} expanded=true last=none",
+       ])
+  );
+
+  test("leaves the result of other tools to the rendering of pi", () => {
+    let fake = start();
+    expect(() =>
+      FakePi.renderResult(
+        fake,
+        ~details="null",
+        {|{"tool": "echo", "intent": "Say hi", "arguments": {}}|},
+      )
+    )
+    |> toThrow;
   });
 });
 

@@ -33,6 +33,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing code: it holds the archi
 | Whether a call is allowed | `extension/Guard` (selection, `strictIntent`, policies, confirmation), `core/Session.allows`, `core/Policy` |
 | Reading the tools registered in pi | `extension/Tools`: call `Tools.all(pi)` once per event and pass the list down |
 | What the model reads | `core/Catalog`, `core/Proxy`, `extension/ToolCall`, `extension/ToolFind` |
+| How a `tool_call` is drawn | `extension/ToolCallRender`, `PiTool.builtInRenderers` |
 | Command-line tools | `core/commandTool/*` (pure), `extension/CommandTools`, `extension/Runner`, `extension/Logs` |
 | Audit log | `core/Audit` (events), `extension/AuditLog` (writing) |
 | Calls into pi or Node | `bindings/Pi`, `bindings/PiTool`, `bindings/PiTui`, `bindings/Node` |
@@ -49,6 +50,7 @@ The pi API is typed in `node_modules/@earendil-works/pi-coding-agent/dist/core/e
 - Nested calls go through the `tool_call` and `tool_result` handlers. They carry `parentToolCallId`, and their `toolCallId` is `<parent id>/<n>`. `strictIntent` and the intent of policies and audit events rely on it.
 - A `tool_call` handler may return a promise; the guard always does, because `ask` waits for `ctx.ui.confirm`. Without a user interface (`ctx.hasUI` is false), `ask` blocks.
 - `pi.getAllTools()` reports `exposure` and MCP `annotations`; MCP tools may register late, even from inside the `tool_call` handler of their first call. Selections are therefore resolved against the registered tools each time, and `Session.allows` matches the called name against the selection entries directly, without needing it to be registered. `getAllTools` rebuilds every tool on each call: go through `Tools.all` once per event.
+- `tool_call` draws calls to built-in tools with their own renderers, taken from the `create<Name>ToolDefinition` factories of the package. The renderers of other tools are out of reach: `getAllTools()` and `ctx.tools` strip them, and a `registerToolRenderer` resolver only sees the tool being drawn, so extensions that redraw built-in tools, such as pi-pigment, do not apply. Throwing from `renderResult` makes pi fall back to its plain-text result. Jest replaces the package with `test/stubs/pi-coding-agent.cjs`.
 - An invalid configuration leaves pi's tools untouched (fail-open). This is a deliberate choice; keep it unless asked otherwise.
 
 ## Reason and Melange pitfalls

@@ -43,7 +43,8 @@
       "js"
     ],
     "moduleNameMapper": {
-      "^@earendil-works/pi-tui$": "<rootDir>/../../../test/stubs/pi-tui.cjs"
+      "^@earendil-works/pi-tui$": "<rootDir>/../../../test/stubs/pi-tui.cjs",
+      "^@earendil-works/pi-coding-agent$": "<rootDir>/../../../test/stubs/pi-coding-agent.cjs"
     },
     "testEnvironment": "node"
   }

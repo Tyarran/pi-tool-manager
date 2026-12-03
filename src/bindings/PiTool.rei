@@ -36,6 +36,25 @@ type loadoutChanges = {
   hiddenDeclarations: array(string),
 };
 
+type renderContext;
+
+type renderOptions;
+
+type renderedResult;
+
+type rendererState;
+
+type renderCall = (Js.Json.t, PiTui.theme, renderContext) => PiTui.component;
+
+type renderResult =
+  (renderedResult, renderOptions, PiTui.theme, renderContext) =>
+  PiTui.component;
+
+type renderers = {
+  renderCall: option(renderCall),
+  renderResult: option(renderResult),
+};
+
 type execute('params) =
   (
     string,
@@ -57,7 +76,8 @@ type definition('params) = {
   defaultActive: option(bool),
   reachesTools: option(Js.Dict.t(Js.Json.t) => reach),
   prepareLoadout: option(loadout => loadoutChanges),
-  renderCall: option((Js.Json.t, PiTui.theme, Js.Json.t) => PiTui.component),
+  renderCall: option(renderCall),
+  renderResult: option(renderResult),
   execute: execute('params),
 };
 
@@ -73,7 +93,8 @@ let define:
     ~defaultActive: bool=?,
     ~reachesTools: Js.Dict.t(Js.Json.t) => reach=?,
     ~prepareLoadout: loadout => loadoutChanges=?,
-    ~renderCall: (Js.Json.t, PiTui.theme, Js.Json.t) => PiTui.component=?,
+    ~renderCall: renderCall=?,
+    ~renderResult: renderResult=?,
     execute('params)
   ) =>
   definition('params);
@@ -100,3 +121,22 @@ let declared: loadout => array(declared);
 let callable: loadout => array(declared);
 
 let promptGuidelines: (loadout, string) => array(string);
+
+let renderArguments: renderContext => Js.Json.t;
+
+let renderCwd: renderContext => string;
+
+let rendererStates: renderContext => Js.Dict.t('state);
+
+let emptyRendererState: unit => rendererState;
+
+let withRenderState:
+  (
+    renderContext,
+    ~args: Js.Json.t,
+    ~state: rendererState,
+    ~lastComponent: option(PiTui.component)
+  ) =>
+  renderContext;
+
+let builtInRenderers: (string, ~cwd: string) => option(renderers);

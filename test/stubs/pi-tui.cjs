@@ -4,4 +4,14 @@ class Text {
   }
 }
 
-module.exports = { Text };
+class Container {
+  constructor() {
+    this.children = [];
+  }
+
+  addChild(component) {
+    this.children.push(component);
+  }
+}
+
+module.exports = { Text, Container };

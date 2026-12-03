@@ -48,7 +48,27 @@ type loadout = {
   getPromptGuidelines: string => array(string),
 };
 
-type renderedText = {text: string};
+type renderedNode = {
+  text: Js.Undefined.t(string),
+  children: Js.Undefined.t(array(PiTui.component)),
+};
+
+type renderContext = {
+  args: Js.Json.t,
+  cwd: string,
+  state: Js.Json.t,
+  lastComponent: option(PiTui.component),
+};
+
+type renderOptions = {
+  expanded: bool,
+  isPartial: bool,
+};
+
+type renderedResult = {
+  content: array(PiTool.content),
+  details: Js.Json.t,
+};
 
 type textContent = {
   [@mel.as "type"]
@@ -74,7 +94,14 @@ external toLoadout: loadout => PiTool.loadout = "%identity";
 
 external exposureName: PiTool.exposure => string = "%identity";
 
-external renderedText: PiTui.component => renderedText = "%identity";
+external renderedNode: PiTui.component => renderedNode = "%identity";
+
+external toRenderContext: renderContext => PiTool.renderContext = "%identity";
+
+external toRenderOptions: renderOptions => PiTool.renderOptions = "%identity";
+
+external toRenderedResult: renderedResult => PiTool.renderedResult =
+  "%identity";
 
 type eventHandler = (Js.Json.t, Pi.context) => Js.Undefined.t(Pi.block);
 
@@ -336,6 +363,58 @@ let theme =
     fg: (color, text) => Printf.sprintf("<%s>%s", color, text),
     bold: text => "*" ++ text ++ "*",
   });
+
+let rec renderedLines = component => {
+  let node = renderedNode(component);
+  switch (
+    Js.Undefined.toOption(node.text),
+    Js.Undefined.toOption(node.children),
+  ) {
+  | (Some(text), _) => [text]
+  | (None, Some(children)) =>
+    children |> Array.to_list |> List.concat_map(renderedLines)
+  | (None, None) => []
+  };
+};
+
+let rendererState = () => Js.Json.object_(Js.Dict.empty());
+
+let renderContext = (~state, args) =>
+  toRenderContext({
+    args,
+    cwd: projectDirectory,
+    state,
+    lastComponent: None,
+  });
+
+let renderCall = (~state=rendererState(), fake, args) => {
+  let args = Js.Json.parseExn(args);
+  switch (find(fake, "tool_call").renderCall) {
+  | Some(render) =>
+    renderedLines(render(args, theme, renderContext(~state, args)))
+  | None => failwith("tool_call must render its calls")
+  };
+};
+
+let renderResult = (~state=rendererState(), fake, ~details, args) =>
+  switch (find(fake, "tool_call").renderResult) {
+  | Some(render) =>
+    renderedLines(
+      render(
+        toRenderedResult({
+          content: [||],
+          details: Js.Json.parseExn(details),
+        }),
+        toRenderOptions({
+          expanded: true,
+          isPartial: false,
+        }),
+        theme,
+        renderContext(~state, Js.Json.parseExn(args)),
+      ),
+    )
+  | None => failwith("tool_call must render its results")
+  };
 
 let prepareLoadout = (fake, name, loadout) =>
   switch (find(fake, name).prepareLoadout) {
