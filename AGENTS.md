@@ -44,7 +44,7 @@ Adding a module means adding its `.rei`, a test file for core modules, and a row
 
 The pi API is typed in `node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/types.d.ts`, and documented in `docs/extensions.md` of the same package. Check them before binding something new.
 
-- Tool exposures: `direct` and `model-only` tools are declared while active; only `direct`, `codemode` and `deferred` tools are callable through `ctx.executeTool()`. A `model-only` tool can never run through `tool_call`, so it keeps its declaration (`ToolCall.prepareLoadout`).
+- Tool exposures: `direct` and `model-only` tools are declared while active; only `direct`, `codemode` and `deferred` tools are callable through `ctx.executeTool()`. A `model-only` tool can never run through `tool_call`, so it keeps its declaration (`ToolCall.prepareLoadout`). `tool_call` and `tool_find` are `direct`, so `codemode` scripts can call them; `Tools.proxied` keeps them out of what `tool_call` and `tool_find` reach.
 - `prepareLoadout` receives `declared`, `callable` and `registered` tools; `hiddenDeclarations` hides tools from the model while they stay active and callable.
 - Nested calls go through the `tool_call` and `tool_result` handlers. They carry `parentToolCallId`, and their `toolCallId` is `<parent id>/<n>`. `strictIntent` and the intent of policies and audit events rely on it.
 - A `tool_call` handler may return a promise; the guard always does, because `ask` waits for `ctx.ui.confirm`. Without a user interface (`ctx.hasUI` is false), `ask` blocks.

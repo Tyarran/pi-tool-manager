@@ -35,7 +35,7 @@ let find = (pi, ~selection, params) => {
   let candidates =
     List.filter(
       (tool: Pi.toolInfo) =>
-        Names.Set.mem(tool.name, selection) && Tools.callable(tool),
+        Names.Set.mem(tool.name, selection) && Tools.proxied(tool),
       tools,
     );
   Search.rank(
@@ -70,7 +70,6 @@ let register = (pi, ~selection) =>
         "Use tool_find to get the parameters of a tool before calling it with tool_call when you do not know them.",
       |],
       ~parameters=Proxy.findParameters,
-      ~exposure=PiTool.modelOnly,
       ~defaultActive=false,
       ~reachesTools=_input => PiTool.allTools,
       (_id, params, _signal, _onUpdate, _context) =>

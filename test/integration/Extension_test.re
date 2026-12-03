@@ -394,6 +394,19 @@ describe("tool_call", () => {
        )
   );
 
+  testPromise("refuses to call the proxy tools", () =>
+    callThroughProxy(
+      start(~settings=Some(settings(~baseTools={|["*"]|}, ())), ()),
+      ~tool="tool_find",
+      (),
+    )
+    |> resolvesTo(
+         toEqual(
+           "tool_find cannot be called through tool_call: call it directly",
+         ),
+       )
+  );
+
   test("renders the tool, the intent and the arguments", () => {
     let rendered =
       switch (FakePi.find(start(), "tool_call").renderCall) {
@@ -446,6 +459,39 @@ describe("strictIntent", () => {
        )
     |> resolvesTo(toEqual(strictIntentReason("read")));
   });
+
+  testPromise("runs the tools a script calls through tool_call", () =>
+    FakePi.executeNested(
+      startStrict(),
+      ~parent="codemode-1",
+      "tool_call",
+      Js.Json.parseExn(
+        {|{"tool": "read", "intent": "Check the behavior", "arguments": {}}|},
+      ),
+    )
+    |> Js.Promise.then_((outcome: PiTool.outcome) =>
+         Js.Promise.resolve(FakePi.text(outcome.result))
+       )
+    |> resolvesTo(toEqual("ran read"))
+  );
+
+  testPromise("lets a script search the tools with tool_find", () =>
+    FakePi.executeNested(
+      startStrict(),
+      ~parent="codemode-1",
+      "tool_find",
+      Js.Json.parseExn({|{"query": "shell"}|}),
+    )
+    |> Js.Promise.then_((outcome: PiTool.outcome) =>
+         Js.Promise.resolve(
+           Js.String.includes(
+             ~search="## count",
+             FakePi.text(outcome.result),
+           ),
+         )
+       )
+    |> resolvesTo(toEqual(true))
+  );
 });
 
 describe("policies", () => {
@@ -709,5 +755,21 @@ describe("tool_find", () => {
          ));
        })
     |> resolvesTo(toEqual((true, false)))
+  );
+
+  testPromise("leaves out the proxy tools", () =>
+    FakePi.call(
+      start(~settings=Some(settings(~baseTools={|["*"]|}, ())), ()),
+      "tool_find",
+      {|{"query": "tool intent"}|},
+    )
+    |> Js.Promise.then_(result => {
+         let text = FakePi.text(result);
+         Js.Promise.resolve((
+           Js.String.includes(~search="## tool_call", text),
+           Js.String.includes(~search="## tool_find", text),
+         ));
+       })
+    |> resolvesTo(toEqual((false, false)))
   );
 });

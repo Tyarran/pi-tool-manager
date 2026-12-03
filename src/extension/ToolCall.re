@@ -145,7 +145,6 @@ let register = (pi, ~selection) =>
         "Use tool_call to call every tool: pass its name in tool, its parameters in arguments, and a short intent explaining why you call it.",
       |],
       ~parameters=Proxy.callParameters,
-      ~exposure=PiTool.modelOnly,
       ~defaultActive=false,
       ~reachesTools,
       ~prepareLoadout,

@@ -13,5 +13,8 @@ let callable = tool =>
   | None => true
   };
 
+let proxied = (tool: Pi.toolInfo) =>
+  callable(tool) && !Names.Set.mem(tool.name, Proxy.tools);
+
 let notCallable = tools =>
-  tools |> List.filter(tool => !callable(tool)) |> names;
+  tools |> List.filter(tool => !proxied(tool)) |> names;

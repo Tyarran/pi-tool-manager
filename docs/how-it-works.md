@@ -11,6 +11,8 @@ The agent only sees two tools:
 - `tool_call` runs a tool of the selection. It takes the name of the tool, its arguments, and a mandatory `intent`: a short sentence explaining why the agent calls it. The intent stays in the session history next to the call.
 - `tool_find` searches the selection by keywords and returns the description and the parameter schema of the matches, so the agent knows how to call them.
 
+Both are also callable from other tools, so a `codemode` script can call `tools.tool_call(...)` and `tools.tool_find(...)`. Neither can call the other through `tool_call`.
+
 The selected tools stay active so that `tool_call` can reach them, but their declarations are hidden from the model. The description of `tool_call` lists them with their guidelines. When a call is rejected before running, for example because of invalid arguments, the result includes the expected parameter schema so the agent can correct itself.
 
 Selected tools that other tools cannot call, such as `model-only` tools that ask the user or orchestrate other tools, keep their declaration: the agent calls them directly, and neither `tool_call` nor `tool_find` lists them.
@@ -24,7 +26,7 @@ Any tool outside the selection is blocked, including calls made indirectly from 
 By default, the intent is only recorded for calls made through `tool_call`: a `codemode` script, for example, can call a selected tool without one. Set `"strictIntent": true` to block every call to a selected tool that does not come from a running `tool_call`.
 
 - `tool_call` and `tool_find` stay available, as well as selected tools that `tool_call` cannot run, such as `model-only` tools.
-- `codemode` scripts can no longer call the selected tools: the agent calls them through `tool_call` instead.
+- `codemode` scripts can no longer call the selected tools directly: they call them through `tools.tool_call({ tool, arguments, intent })`, and find them with `tools.tool_find({ query })`.
 
 ## Audit log
 
