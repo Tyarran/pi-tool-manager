@@ -49,6 +49,15 @@ let toolCalls = message =>
   | None => []
   };
 
+let toolCallAt = (message, index) => {
+  let* (_, content) = listField(message, ~role="assistant", ~key="content");
+  let* block =
+    index >= 0 && index < Array.length(content)
+      ? Some(content[index]) : None;
+  let* (_, call) = toolCallOf(block);
+  Some(call);
+};
+
 let replaceItems = (message, ~role, ~key, replace) => {
   let* (fields, items) = listField(message, ~role, ~key);
   let replacements = Array.map(replace, items);

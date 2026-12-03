@@ -24,6 +24,26 @@ let intents: unit => IntentLedger.t;
 
 let updateIntents: (IntentLedger.t => IntentLedger.t) => unit;
 
+let rememberIntents: list(Intent.declared) => unit;
+
+let knownIntent: string => option(string);
+
+let streamIntent: (string, string) => unit;
+
+let clearStreamedIntents: unit => unit;
+
+let isStreamed: string => bool;
+
+let rememberGroup: list(string) => unit;
+
+let joinGroup: string => bool;
+
+let closeGroup: unit => unit;
+
+let group: string => list(string);
+
+let displayedIntent: string => option(string);
+
 let isReported: string => bool;
 
 let markReported: string => unit;

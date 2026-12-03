@@ -20,6 +20,14 @@ let intentLedger = ref(IntentLedger.empty(~sessionId=""));
 
 let reportedSchemas = ref(Names.Set.empty);
 
+let knownIntents = ref(Names.Map.empty);
+
+let streamedIntents = ref(Names.Map.empty);
+
+let intentGroups = ref(Names.Map.empty);
+
+let openGroup = ref(None);
+
 let auditState =
   ref({
     session: None,
@@ -36,7 +44,61 @@ let set = state => current := state;
 let startIntents = (~sessionId) => {
   intentLedger := IntentLedger.empty(~sessionId);
   reportedSchemas := Names.Set.empty;
+  knownIntents := Names.Map.empty;
+  streamedIntents := Names.Map.empty;
+  intentGroups := Names.Map.empty;
+  openGroup := None;
 };
+
+let rememberIntents = declared =>
+  knownIntents :=
+    List.fold_left(
+      (known, declared: Intent.declared) =>
+        Names.Map.add(declared.toolCallId, declared.text, known),
+      knownIntents^,
+      declared,
+    );
+
+let knownIntent = toolCallId => Names.Map.find_opt(toolCallId, knownIntents^);
+
+let streamIntent = (toolCallId, text) =>
+  streamedIntents := Names.Map.add(toolCallId, text, streamedIntents^);
+
+let clearStreamedIntents = () => streamedIntents := Names.Map.empty;
+
+let isStreamed = toolCallId => Names.Map.mem(toolCallId, streamedIntents^);
+
+let rememberGroup = toolCallIds =>
+  switch (toolCallIds) {
+  | [first, ..._] =>
+    intentGroups := Names.Map.add(first, toolCallIds, intentGroups^)
+  | [] => ()
+  };
+
+let joinGroup = toolCallId =>
+  switch (openGroup^) {
+  | Some(first) =>
+    let members =
+      Option.value(Names.Map.find_opt(first, intentGroups^), ~default=[]);
+    intentGroups :=
+      Names.Map.add(first, members @ [toolCallId], intentGroups^);
+    false;
+  | None =>
+    openGroup := Some(toolCallId);
+    rememberGroup([toolCallId]);
+    true;
+  };
+
+let closeGroup = () => openGroup := None;
+
+let group = first =>
+  Option.value(Names.Map.find_opt(first, intentGroups^), ~default=[first]);
+
+let displayedIntent = toolCallId =>
+  switch (knownIntent(toolCallId)) {
+  | Some(text) => Some(text)
+  | None => Names.Map.find_opt(toolCallId, streamedIntents^)
+  };
 
 let intents = () => intentLedger^;
 

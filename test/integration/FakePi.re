@@ -14,7 +14,10 @@ type t = {
   mutable confirmations: list((string, string)),
   mutable entries: list(Js.Json.t),
   mutable sessionId: string,
-};
+  entryRenderers: Hashtbl.t(string, entryRenderer),
+}
+and entryRenderer =
+  (Js.Json.t, Js.Json.t, PiTui.theme) => Js.Undefined.t(PiTui.component);
 
 type api = {
   getSettings: unit => Js.Dict.t(Js.Json.t),
@@ -25,6 +28,7 @@ type api = {
   registerCommand: (string, Pi.command) => unit,
   registerTool: tool => unit,
   appendEntry: (string, Js.Json.t) => unit,
+  registerEntryRenderer: (string, entryRenderer) => unit,
 };
 
 type ui = {
@@ -35,6 +39,7 @@ type ui = {
 type sessionManager = {
   getSessionId: unit => string,
   getBranch: unit => array(Js.Json.t),
+  getEntries: unit => array(Js.Json.t),
 };
 
 type toolContext = {
@@ -111,6 +116,7 @@ let create = settings => {
     confirmations: [],
     entries: [],
     sessionId: "session-1",
+    entryRenderers: Hashtbl.create(2),
   };
   List.iter(
     (tool: tool) => Hashtbl.replace(fake.tools, tool.name, tool),
@@ -176,6 +182,8 @@ let api = fake =>
     registerTool: register(fake),
     appendEntry: (customType, data) =>
       fake.entries = fake.entries @ [customEntry(customType, data)],
+    registerEntryRenderer: (customType, renderer) =>
+      Hashtbl.replace(fake.entryRenderers, customType, renderer),
   });
 
 let context = fake => {
@@ -194,6 +202,7 @@ let context = fake => {
     toSessionManager({
       getSessionId: () => fake.sessionId,
       getBranch: () => Array.of_list(fake.entries),
+      getEntries: () => Array.of_list(fake.entries),
     }),
 };
 
@@ -400,3 +409,73 @@ let call = (~id="call", ~intent="Check the behavior", fake, name, args) => {
 };
 
 let active = fake => Names.Set.elements(fake.active);
+
+type theme = {fg: (string, string) => string};
+
+external toTheme: theme => PiTui.theme = "%identity";
+
+let theme = toTheme({ fg: (color, text) => "<" ++ color ++ ">" ++ text });
+
+type rendered = {render: int => array(string)};
+
+external rendered: PiTui.component => rendered = "%identity";
+
+let renderEntries = fake =>
+  List.filter_map(
+    entry =>
+      Option.bind(Js.Json.decodeObject(entry), fields =>
+        Option.bind(
+          Option.bind(
+            Js.Dict.get(fields, "customType"),
+            Js.Json.decodeString,
+          ),
+          Hashtbl.find_opt(fake.entryRenderers),
+        )
+      )
+      |> Option.map(render =>
+           Js.Undefined.toOption(render(entry, Js.Json.null, theme))
+           |> Option.map(component =>
+                rendered(component).render(80)
+                |> Array.to_list
+                |> List.map(String.trim)
+                |> List.filter(line => line != "")
+                |> String.concat(" ")
+              )
+         )
+      |> Option.join,
+    fake.entries,
+  );
+
+type streamEvent = {
+  [@mel.as "type"]
+  kind: string,
+  contentIndex: int,
+};
+
+type messageUpdate = {
+  message: Js.Json.t,
+  assistantMessageEvent: streamEvent,
+};
+
+let stream = (fake, calls) => {
+  let message = assistantMessage(calls);
+  let update = (kind, contentIndex) =>
+    emit(
+      fake,
+      "message_update",
+      {
+        message,
+        assistantMessageEvent: {
+          kind,
+          contentIndex,
+        },
+      },
+    );
+  List.iteri(
+    (index, _) => {
+      update("toolcall_start", index);
+      update("toolcall_end", index);
+    },
+    calls,
+  );
+};

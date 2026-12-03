@@ -524,6 +524,101 @@ describe("intents", () => {
   });
 });
 
+describe("intent display", () => {
+  let intentLine = text => {js|<muted>◆ |js} ++ text;
+
+  let blocks = fake =>
+    fake.FakePi.entries
+    |> List.filter_map(Intent.blockOf)
+    |> List.map((block: Intent.block) => block.firstToolCallId);
+
+  let answer = [
+    ("a", "read", {|{"path": "a", "_intent": "Read a"}|}),
+    ("b", "read", {|{"path": "b"}|}),
+    ("c", "edit", {|{"path": "c", "_intent": "Fix c"}|}),
+  ];
+
+  test("shows the intents of an answer together, in one block", () => {
+    let fake = start();
+    FakePi.stream(fake, answer);
+    expect((blocks(fake), FakePi.renderEntries(fake)))
+    |> toEqual((
+         ["a"],
+         [intentLine("Read a") ++ " " ++ intentLine("Fix c")],
+       ));
+  });
+
+  test("opens no block for an answer without intents", () => {
+    let fake = startWith(~tools=[ownIntent], {|["read", "own_intent"]|});
+    FakePi.startTurn(fake);
+    FakePi.stream(
+      fake,
+      [
+        ("a", "own_intent", {|{"_intent": "mine"}|}),
+        ("b", "read", {|{"path": "b"}|}),
+      ],
+    );
+    expect(blocks(fake)) |> toEqual([]);
+  });
+
+  testPromise("opens a new block for each answer", () => {
+    let fake = start();
+    FakePi.stream(fake, answer);
+    FakePi.respond(fake, answer)
+    |> Js.Promise.then_(_ => {
+         FakePi.stream(
+           fake,
+           [("d", "read", {|{"path": "d", "_intent": "Read d"}|})],
+         );
+         Js.Promise.resolve((blocks(fake), FakePi.renderEntries(fake)));
+       })
+    |> resolvesTo(
+         toEqual((
+           ["a", "d"],
+           [
+             intentLine("Read a") ++ " " ++ intentLine("Fix c"),
+             intentLine("Read d"),
+           ],
+         )),
+       );
+  });
+
+  test("shows the intents of a resumed session", () => {
+    let fake = start();
+    fake.entries = [
+      FakePi.customEntry(
+        Intent.blockEntryType,
+        Intent.encodeBlock({ firstToolCallId: "old-1" }),
+      ),
+      FakePi.customEntry(
+        Intent.entryType,
+        Intent.encode([
+          {
+            Intent.toolCallId: "old-1",
+            tool: "read",
+            text: "Read the old file",
+          },
+          {
+            Intent.toolCallId: "old-2",
+            tool: "edit",
+            text: "Fix it",
+          },
+        ]),
+      ),
+    ];
+    FakePi.startSession(~sessionId="session-0", fake);
+    expect(FakePi.renderEntries(fake))
+    |> toEqual([
+         intentLine("Read the old file") ++ " " ++ intentLine("Fix it"),
+       ]);
+  });
+
+  test("leaves the rendering of the tools to pi", () => {
+    let fake = start();
+    expect(Hashtbl.length(fake.entryRenderers)) |> toEqual(1);
+  });
+});
+
 describe("strictIntent", () => {
   let startScript = (~strictIntent) =>
     startWith(~strictIntent, ~tools=[script], {|["read", "script"]|});

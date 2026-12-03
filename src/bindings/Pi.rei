@@ -51,6 +51,17 @@ type transcript = {messages: array(Js.Json.t)};
 
 type finalized = {message: Js.Json.t};
 
+type streamEvent = {
+  [@mel.as "type"]
+  kind: string,
+  contentIndex: option(int),
+};
+
+type messageUpdate = {
+  message: Js.Json.t,
+  assistantMessageEvent: streamEvent,
+};
+
 type exposure =
   | Direct
   | ModelOnly
@@ -74,6 +85,18 @@ let appendEntry: (api, string, Js.Json.t) => unit;
 let onToolExecutionEnd: (api, (toolExecutionEnd, context) => unit) => unit;
 
 let onTurnEnd: (api, (Js.Json.t, context) => unit) => unit;
+
+let entries: sessionManager => array(Js.Json.t);
+
+let registerEntryRenderer:
+  (
+    api,
+    string,
+    (Js.Json.t, Js.Json.t, PiTui.theme) => Js.Undefined.t(PiTui.component)
+  ) =>
+  unit;
+
+let onMessageUpdate: (api, (messageUpdate, context) => unit) => unit;
 
 let onContextWithSystem:
   (api, (transcript, context) => Js.Undefined.t(transcript)) => unit;

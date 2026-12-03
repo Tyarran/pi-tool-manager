@@ -2,6 +2,7 @@ let start = (pi, context: Pi.context) => {
   let state = State.fromSettings(Pi.settings(pi));
   State.set(state);
   State.startIntents(~sessionId=Pi.sessionId(context.sessionManager));
+  IntentMiddleware.load(context);
   AuditLog.start(context);
   switch (state) {
   | Active(config, session) =>

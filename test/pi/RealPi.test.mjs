@@ -148,6 +148,44 @@ test("pi validates and runs native calls without the intent, in parallel", async
   assert.deepEqual(toolCallArguments(session.messages), [{ text: "a" }, { text: "b" }, { text: "c" }]);
   assert.deepEqual(seen[1], [{ text: "a", _intent: "Echo a" }, { text: "b", _intent: "Echo b" }, { text: "c" }]);
   assert.equal(faux.state.callCount, 2);
+  const intents = session.sessionManager
+    .getEntries()
+    .filter((entry) => entry.type === "custom" && entry.customType === "pi-tool-manager.intents")
+    .flatMap((entry) => entry.data.intents.map((intent) => intent.intent));
+  assert.deepEqual(intents, ["Echo a", "Echo b"]);
+  session.dispose();
+});
+
+test("the intents of an answer show in one block, added while it streams, untouched tools", async () => {
+  const { session } = await startSession({ responses: [parallelCalls(), fauxAssistantMessage("done")] });
+  const events = [];
+  session.subscribe((event) => {
+    if (event.type === "entry_appended" && event.entry.customType === "pi-tool-manager.intent-block") {
+      events.push(`block ${event.entry.data.firstToolCallId}`);
+    }
+    if (event.type === "message_end" && event.message.role === "assistant") {
+      events.push("answer end");
+    }
+  });
+  await session.prompt("go");
+  assert.deepEqual(events, ["block call-a", "answer end", "answer end"]);
+  assert.equal(session.extensionRunner.resolveToolRenderers("edit", () => undefined), undefined);
+
+  const { CustomEntryComponent } = await import(
+    "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-entry.js"
+  );
+  const { initTheme } = await import(
+    "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"
+  );
+  initTheme("dark");
+  const renderer = session.extensionRunner.getEntryRenderer("pi-tool-manager.intent-block");
+  const [entry] = session.sessionManager
+    .getEntries()
+    .filter((entry) => entry.customType === "pi-tool-manager.intent-block");
+  const lines = new CustomEntryComponent(entry, renderer)
+    .render(60)
+    .map((line) => line.replace(/\x1b\[[0-9;]*m/g, "").trim());
+  assert.deepEqual(lines, ["", "◆ Echo a", "◆ Echo b"]);
   session.dispose();
 });
 

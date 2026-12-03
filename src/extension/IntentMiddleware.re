@@ -103,7 +103,9 @@ let declaredOf = ({ call, declaration, _ }) =>
 let persist = (pi, taken) =>
   switch (List.filter_map(declaredOf, taken)) {
   | [] => ()
-  | declared => Pi.appendEntry(pi, Intent.entryType, Intent.encode(declared))
+  | declared =>
+    State.rememberIntents(declared);
+    Pi.appendEntry(pi, Intent.entryType, Intent.encode(declared));
   };
 
 let takeIntents = (tools, calls) =>
@@ -135,6 +137,7 @@ let strip = (pi, finalized: Pi.finalized, _context) =>
     let taken = takeIntents(Tools.all(pi), calls);
     List.iter(declare, taken);
     persist(pi, taken);
+    State.clearStreamedIntents();
     switch (withoutIntents(finalized.message, taken)) {
     | Some(message) => Js.Undefined.return({ Pi.message: message })
     | None => Js.Undefined.empty
@@ -156,15 +159,103 @@ let claim = (tools, call: Pi.toolCall) => {
   verdict;
 };
 
+let load = (context: Pi.context) =>
+  Pi.entries(context.sessionManager)
+  |> Array.iter(entry => {
+       let declared = Intent.fromEntry(entry);
+       State.rememberIntents(declared);
+       State.rememberGroup(
+         List.map(
+           (declared: Intent.declared) => declared.toolCallId,
+           declared,
+         ),
+       );
+     });
+
+let streamedText = (call: Transcript.toolCall) =>
+  switch (Intent.take(call.arguments)) {
+  | (Given(text), _) => Some(text)
+  | (Missing | Blank | NotAString, _) => None
+  };
+
+let startStreaming = (pi, call: Transcript.toolCall, text) =>
+  if (Tools.takesIntent(Tools.all(pi), call.name)) {
+    State.streamIntent(call.id, text);
+    if (State.joinGroup(call.id)) {
+      Pi.appendEntry(
+        pi,
+        Intent.blockEntryType,
+        Intent.encodeBlock({ firstToolCallId: call.id }),
+      );
+    };
+  };
+
+let streamIntent = (pi, call: Transcript.toolCall) =>
+  switch (streamedText(call)) {
+  | Some(text) when State.isStreamed(call.id) =>
+    State.streamIntent(call.id, text)
+  | Some(text) => startStreaming(pi, call, text)
+  | None => ()
+  };
+
+let follow = (pi, update: Pi.messageUpdate, _context) =>
+  switch (
+    isActive(),
+    update.assistantMessageEvent.kind,
+    Option.bind(update.assistantMessageEvent.contentIndex, index =>
+      Transcript.toolCallAt(update.message, index)
+    ),
+  ) {
+  | (true, "toolcall_delta" | "toolcall_end", Some(call)) =>
+    streamIntent(pi, call)
+  | (true | false, _, _) => ()
+  };
+
+let intentLines = (theme, texts) =>
+  texts
+  |> List.map(text => PiTui.fg(theme, "muted", {js|◆ |js} ++ text))
+  |> String.concat("\n")
+  |> PiTui.line;
+
+let render = (entry, _options, theme) =>
+  switch (Intent.blockOf(entry)) {
+  | Some(block) =>
+    Js.Undefined.return(
+      PiTui.live(() =>
+        switch (
+          List.filter_map(
+            State.displayedIntent,
+            State.group(block.firstToolCallId),
+          )
+        ) {
+        | [] => None
+        | texts => Some(intentLines(theme, texts))
+        }
+      ),
+    )
+  | None => Js.Undefined.empty
+  };
+
+let finish = (pi, finalized, context) => {
+  State.closeGroup();
+  strip(pi, finalized, context);
+};
+
 let register = pi => {
+  Pi.registerEntryRenderer(pi, Intent.blockEntryType, render);
   Pi.onContextWithSystem(pi, project);
-  Pi.onMessageEnd(pi, strip(pi));
+  Pi.onMessageUpdate(pi, follow(pi));
+  Pi.onMessageEnd(pi, finish(pi));
   Pi.onToolExecutionEnd(pi, (ended, _context) =>
     State.updateIntents(ledger =>
       IntentLedger.finish(ledger, ended.toolCallId)
     )
   );
-  Pi.onTurnEnd(pi, (_event, _context) =>
-    State.updateIntents(IntentLedger.clear)
+  Pi.onTurnEnd(
+    pi,
+    (_event, _context) => {
+      State.closeGroup();
+      State.updateIntents(IntentLedger.clear);
+    },
   );
 };

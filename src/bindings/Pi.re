@@ -51,6 +51,17 @@ type transcript = {messages: array(Js.Json.t)};
 
 type finalized = {message: Js.Json.t};
 
+type streamEvent = {
+  [@mel.as "type"]
+  kind: string,
+  contentIndex: option(int),
+};
+
+type messageUpdate = {
+  message: Js.Json.t,
+  assistantMessageEvent: streamEvent,
+};
+
 type exposure =
   | Direct
   | ModelOnly
@@ -89,6 +100,24 @@ external onToolExecutionEnd:
     (toolExecutionEnd, context) => unit
   ) =>
   unit =
+  "on";
+
+[@mel.send]
+external entries: sessionManager => array(Js.Json.t) = "getEntries";
+
+[@mel.send]
+external registerEntryRenderer:
+  (
+    api,
+    string,
+    (Js.Json.t, Js.Json.t, PiTui.theme) => Js.Undefined.t(PiTui.component)
+  ) =>
+  unit =
+  "registerEntryRenderer";
+
+[@mel.send]
+external onMessageUpdate:
+  (api, [@mel.as "message_update"] _, (messageUpdate, context) => unit) => unit =
   "on";
 
 [@mel.send]

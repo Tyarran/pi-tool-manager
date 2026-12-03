@@ -98,17 +98,48 @@ let decodeDeclared = (path, json) => {
   });
 };
 
-let decodeEntry = json => {
+type block = {firstToolCallId: string};
+
+let blockEntryType = "pi-tool-manager.intent-block";
+
+let encodeBlock = block =>
+  Js.Json.object_(
+    Js.Dict.fromList([
+      ("firstToolCallId", Js.Json.string(block.firstToolCallId)),
+    ]),
+  );
+
+let decodeEntryData = (~customType, decodeData, json) => {
   let* fields = Decode.object_("entry", json);
   let* kind = Decode.field(Decode.string, "type", "entry", fields);
-  let* customType =
-    Decode.field(Decode.string, "customType", "entry", fields);
-  if (kind == "custom" && customType == entryType) {
-    let* data = Decode.field(Decode.object_, "data", "entry", fields);
-    Decode.field(Decode.list(decodeDeclared), "intents", "entry.data", data);
-  } else {
-    Ok([]);
-  };
+  let* actual = Decode.field(Decode.string, "customType", "entry", fields);
+  kind == "custom" && actual == customType
+    ? Decode.field(decodeData, "data", "entry", fields)
+      |> Result.map(Option.some)
+    : Ok(None);
 };
 
-let fromEntry = json => Result.value(decodeEntry(json), ~default=[]);
+let decodeBlock = (path, json) => {
+  let* fields = Decode.object_(path, json);
+  let* firstToolCallId =
+    Decode.field(Decode.string, "firstToolCallId", path, fields);
+  Ok({ firstToolCallId: firstToolCallId });
+};
+
+let blockOf = json =>
+  Result.value(
+    decodeEntryData(~customType=blockEntryType, decodeBlock, json),
+    ~default=None,
+  );
+
+let decodeIntents = (path, json) => {
+  let* data = Decode.object_(path, json);
+  Decode.field(Decode.list(decodeDeclared), "intents", path, data);
+};
+
+let fromEntry = json =>
+  switch (decodeEntryData(~customType=entryType, decodeIntents, json)) {
+  | Ok(Some(declared)) => declared
+  | Ok(None)
+  | Error(_) => []
+  };

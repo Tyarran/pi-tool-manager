@@ -6,6 +6,8 @@ type toolCall = {
 
 let toolCalls: Js.Json.t => list(toolCall);
 
+let toolCallAt: (Js.Json.t, int) => option(toolCall);
+
 let replaceArguments:
   (Js.Json.t, toolCall => option(Js.Json.t)) => option(Js.Json.t);
 

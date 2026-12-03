@@ -21,6 +21,17 @@ Some tools cannot take the parameter without changing the meaning of their schem
 
 While the model is still writing a call, pi draws it with its raw arguments, `_intent` included; renderers ignore the extra field.
 
+### Display
+
+Each tool call that takes an intent shows it on a discreet line of its own in the conversation:
+
+```text
+◆ Read the configuration file
+◆ Fix the typo
+```
+
+The line appears as soon as the model starts the call, and fills in while the model writes the intent. pi places the lines of an answer above that answer, in the order of its calls, so the intents of parallel calls show together before the tools. The tools themselves are drawn by pi and their own renderers, exactly as without the extension: an `edit` keeps its diff, a `bash` its live output. Calls without an intent leave an empty line; they show as tool errors.
+
 ## A strict whitelist
 
 Only the selected tools are active, so only they are declared to the model. Any other tool is blocked, including calls made indirectly from `codemode` scripts or loaded by `tool_search`. Before every turn, the extension checks the active tools again: tools that registered late, such as the tools of an MCP server that connected after the session started, are enabled when they are selected and disabled otherwise.

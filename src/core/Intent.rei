@@ -32,3 +32,11 @@ let entryType: string;
 let encode: list(declared) => Js.Json.t;
 
 let fromEntry: Js.Json.t => list(declared);
+
+type block = {firstToolCallId: string};
+
+let blockEntryType: string;
+
+let encodeBlock: block => Js.Json.t;
+
+let blockOf: Js.Json.t => option(block);
