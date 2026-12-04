@@ -13,6 +13,7 @@ type t = {
   defaultPreset: option(string),
   presets: Names.Map.t(Selection.preset),
   tools: list(CommandTool.Spec.t),
+  intents: bool,
   strictIntent: bool,
   showIntents,
   intentHistory,
@@ -125,6 +126,8 @@ let decodeConfig = (path, json) => {
       path,
       fields,
     );
+  let* intents =
+    Decode.fieldOr(Decode.bool, "intents", ~default=true, path, fields);
   let* strictIntent =
     Decode.fieldOr(Decode.bool, "strictIntent", ~default=false, path, fields);
   let* showIntents =
@@ -150,6 +153,7 @@ let decodeConfig = (path, json) => {
     defaultPreset,
     presets,
     tools: List.map(snd, Names.Map.bindings(tools)),
+    intents,
     strictIntent,
     showIntents,
     intentHistory,

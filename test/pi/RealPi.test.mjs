@@ -16,11 +16,12 @@ import activate from "../../index.js";
 const directory = mkdtempSync(join(tmpdir(), "pi-tool-manager-real-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
 
-const settings = (strictIntent = false) => ({
+const settings = (strictIntent = false, intents = true) => ({
   compaction: { enabled: false },
   "pi-tool-manager": {
     baseTools: ["read", "strict_echo", "script"],
     strictIntent,
+    intents,
   },
 });
 
@@ -53,10 +54,10 @@ const testTools = (received) => (pi) => {
   });
 };
 
-const startSession = async ({ responses, sessionManager, strictIntent = false, received = [], uiContext }) => {
+const startSession = async ({ responses, sessionManager, strictIntent = false, intents = true, received = [], uiContext }) => {
   const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
   faux.setResponses(responses);
-  const settingsManager = SettingsManager.inMemory(settings(strictIntent));
+  const settingsManager = SettingsManager.inMemory(settings(strictIntent, intents));
   const resourceLoader = new DefaultResourceLoader({
     cwd: directory,
     agentDir: join(directory, "agent"),
@@ -201,6 +202,38 @@ test("the working message shows the intents, then goes back to the default", asy
   assert.ok(messages.includes("Echo b"));
   assert.equal(messages.at(-1), undefined);
   assert.ok(messages.every((message) => message === undefined || !message.includes("_intent")));
+  session.dispose();
+});
+
+test("without intents, pi sends the original schemas and runs plain calls", async () => {
+  const seen = [];
+  const { session, received } = await startSession({
+    intents: false,
+    strictIntent: true,
+    responses: [
+      (context) => {
+        seen.push(getCurrentTools(context.messages));
+        return fauxAssistantMessage(
+          [
+            fauxToolCall("strict_echo", { text: "a" }, { id: "call-a" }),
+            fauxToolCall("script", {}, { id: "s" }),
+          ],
+          { stopReason: "toolUse" },
+        );
+      },
+      fauxAssistantMessage("done"),
+    ],
+  });
+  await session.prompt("go");
+  const echo = seen[0].find((tool) => tool.name === "strict_echo");
+  assert.deepEqual(echo.parameters.required, ["text"]);
+  assert.equal(echo.parameters.properties._intent, undefined);
+  assert.deepEqual(received, [["call-a", { text: "a" }], ["s/1", { text: "nested" }]]);
+  assert.deepEqual(toolResults(session), ["echo a", "echo nested"]);
+  assert.equal(
+    session.sessionManager.getEntries().filter((entry) => entry.type === "custom").length,
+    0,
+  );
   session.dispose();
 });
 

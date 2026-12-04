@@ -58,7 +58,7 @@ let intentBlock = (config: Config.t, call: Pi.toolCall, verdict) =>
   switch (verdict: IntentLedger.verdict, call.parentToolCallId) {
   | (Rejected(problem), _) =>
     Some(Catalog.intentProblem(call.toolName, problem))
-  | (NoIntent, Some(_)) when config.strictIntent =>
+  | (NoIntent, Some(_)) when config.intents && config.strictIntent =>
     Some(Catalog.inheritedIntentRequired(call.toolName))
   | (NoIntent | Intent(_), _) => None
   };
@@ -115,7 +115,9 @@ let check = (pi, call, context) =>
   switch (State.get()) {
   | Active(config, session) =>
     let tools = Tools.all(pi);
-    let verdict = IntentMiddleware.claim(tools, call);
+    let verdict =
+      config.intents
+        ? IntentMiddleware.claim(tools, call) : IntentLedger.NoIntent;
     let intent = IntentLedger.intentOf(verdict);
     (
       switch (decide(config, session, tools, call, verdict)) {

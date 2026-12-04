@@ -935,6 +935,113 @@ describe("/tool-intents", () => {
   });
 });
 
+describe("intents disabled", () => {
+  let startDisabled = (~tools=[], baseTools) =>
+    startWith(
+      ~strictIntent=true,
+      ~extra={|"intents": false,|},
+      ~tools,
+      baseTools,
+    );
+
+  test("sends the schemas and the history as they are", () => {
+    let fake = startDisabled({|["read", "edit"]|});
+    expect((
+      Js.Json.stringify(FakePi.project(fake, systemMessage)),
+      fake.notifications,
+    ))
+    |> toEqual((Js.Json.stringify(Js.Json.parseExn(systemMessage)), []));
+  });
+
+  testPromise("runs the calls without an intent", () =>
+    FakePi.respond(
+      startDisabled({|["read", "edit"]|}),
+      [("a", "read", {|{"path": "a"}|})],
+    )
+    |> Js.Promise.then_(((_, texts)) => Js.Promise.resolve(texts))
+    |> resolvesTo(toEqual([{|ran read {"path":"a"}|}]))
+  );
+
+  test("leaves the answers of the model untouched", () => {
+    let fake = startDisabled({|["read", "edit"]|});
+    let message =
+      FakePi.assistantMessage([
+        ("a", "read", {|{"path": "a", "_intent": "Read"}|}),
+      ]);
+    FakePi.stream(
+      fake,
+      [("a", "read", {|{"path": "a", "_intent": "Read"}|})],
+    );
+    expect((
+      FakePi.finalize(fake, message) === message,
+      fake.entries,
+      fake.workingMessages,
+    ))
+    |> toEqual((true, [], []));
+  });
+
+  testPromise("ignores strictIntent for the calls other tools make", () => {
+    let fake = startDisabled(~tools=[script], {|["read", "script"]|});
+    FakePi.startTurn(fake);
+    FakePi.respond(fake, [("s", "script", "{}")])
+    |> Js.Promise.then_(((_, texts)) => Js.Promise.resolve(texts))
+    |> resolvesTo(toEqual([{|ran read {"path":"a"}|}]));
+  });
+
+  testPromise("keeps the selection and the policies", () => {
+    let fake =
+      start(
+        ~settings=
+          Some(
+            {|{"intents": false, "baseTools": ["read", "edit"], "policies": {"edit": "deny"}}|},
+          ),
+        (),
+      );
+    Js.Promise.all2((
+      FakePi.blockReason(fake, "bash"),
+      FakePi.blockReason(fake, "edit"),
+    ))
+    |> resolvesTo(
+         toEqual((
+           Some(
+             "bash is not allowed by the active tool selection (pi-tool-manager)",
+           ),
+           Some("edit is denied by the tool policy (pi-tool-manager)"),
+         )),
+       );
+  });
+
+  test("registers no shortcut", () =>
+    expect(Hashtbl.length(startDisabled({|["read"]|}).shortcuts))
+    |> toEqual(0)
+  );
+
+  test("still shows the intents the session already holds", () => {
+    let fake = startDisabled({|["read"]|});
+    fake.entries = [
+      FakePi.customEntry(
+        Intent.entryType,
+        Intent.encode([
+          {
+            Intent.toolCallId: "old",
+            tool: "read",
+            text: "Read the old file",
+          },
+        ]),
+      ),
+    ];
+    FakePi.runCommand(fake, "tool-intents", "");
+    expect(FakePi.widgetLines(fake))
+    |> toEqual(
+         Some([
+           {js|<dim>|js}
+           ++ IntentHistory.clock(Js.Date.fromString(FakePi.entryTimestamp))
+           ++ {js| <accent>read<muted> · Read the old file|js},
+         ]),
+       );
+  });
+});
+
 describe("strictIntent", () => {
   let startScript = (~strictIntent) =>
     startWith(~strictIntent, ~tools=[script], {|["read", "script"]|});

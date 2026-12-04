@@ -67,6 +67,8 @@ let setLogDirectory: string => unit;
 
 let fromSettings: Js.Dict.t(Js.Json.t) => t;
 
+let intentsEnabled: unit => bool;
+
 let showIntents: unit => Config.showIntents;
 
 let selection: (~known: Names.Set.t) => Names.Set.t;

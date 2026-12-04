@@ -139,9 +139,17 @@ let fromSettings = settings =>
   | Error(message) => Invalid(message)
   };
 
+let intentsEnabled = () =>
+  switch (current^) {
+  | Active(config, _) => config.intents
+  | NotConfigured
+  | Invalid(_) => false
+  };
+
 let showIntents = () =>
   switch (current^) {
-  | Active(config, _) => config.showIntents
+  | Active(config, _) when config.intents => config.showIntents
+  | Active(_)
   | NotConfigured
   | Invalid(_) => {
       Config.conversation: false,

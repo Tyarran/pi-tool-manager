@@ -103,6 +103,30 @@ describe("Config.decode", () => {
   );
 
   testAll(
+    "decodes whether intents are enabled",
+    [
+      ({|{"baseTools": []}|}, Ok(true)),
+      ({|{"baseTools": [], "intents": false}|}, Ok(false)),
+      ({|{"baseTools": [], "intents": true}|}, Ok(true)),
+      (
+        {|{"baseTools": [], "intents": "no"}|},
+        Error("pi-tool-manager.intents must be a boolean"),
+      ),
+    ],
+    ((text, expected)) =>
+    expect(
+      decode(text)
+      |> Result.map(config =>
+           switch (config) {
+           | Some(config: Config.t) => config.intents
+           | None => false
+           }
+         ),
+    )
+    |> toEqual(expected)
+  );
+
+  testAll(
     "decodes which intents to show",
     [
       ({|{"baseTools": []}|}, Ok((true, true))),

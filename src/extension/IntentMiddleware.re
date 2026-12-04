@@ -1,9 +1,4 @@
-let isActive = () =>
-  switch (State.get()) {
-  | Active(_) => true
-  | NotConfigured
-  | Invalid(_) => false
-  };
+let isActive = State.intentsEnabled;
 
 let report = (context: Pi.context, name, unsupported) =>
   if (!State.isReported(name)) {

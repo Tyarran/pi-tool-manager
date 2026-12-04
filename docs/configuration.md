@@ -25,6 +25,7 @@ The extension reads the `pi-tool-manager` key from pi's settings: `~/.pi/agent/s
 | `tools` | object | [Command-line tools](command-tools.md) to register. |
 | `policies` / `presetPolicies` / `defaultPolicy` | object / object / string | Confirm or deny selected tools. See [Policies](#policies). |
 | `audit` | object | Write an [audit log](how-it-works.md#audit-log) of the tool calls. |
+| `intents` | boolean | `true` (default) requires an [`_intent`](how-it-works.md#native-tools-with-an-intent) on every call. `false` turns the whole feature off; see [Turning intents off](how-it-works.md#turning-intents-off). |
 | `showIntents` | object | Where the intents are shown: `{ "conversation": true, "workingMessage": true }`. See [Display](how-it-works.md#display). |
 | `intentHistory` | object | `{ "limit": 10, "shortcut": "alt+i" }`: how many intents `/tool-intents` shows, and the key that toggles them (`""` turns it off). See [Commands](how-it-works.md#commands). |
 | `strictIntent` | boolean | Block the calls other tools make without an intent to inherit. See [Calls made by other tools](how-it-works.md#calls-made-by-other-tools). |

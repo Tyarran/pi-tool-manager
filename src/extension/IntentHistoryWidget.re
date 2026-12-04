@@ -61,7 +61,7 @@ let toggle = (args, context: Pi.context) =>
 
 let registerShortcut = pi =>
   switch (State.get()) {
-  | Active(config, _) =>
+  | Active(config, _) when config.intents =>
     Option.iter(
       key =>
         Pi.registerShortcut(
@@ -74,6 +74,7 @@ let registerShortcut = pi =>
         ),
       config.intentHistory.shortcut,
     )
+  | Active(_)
   | NotConfigured
   | Invalid(_) => ()
   };

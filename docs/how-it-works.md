@@ -47,6 +47,17 @@ While the agent works, pi's working message (`Working…`) shows the current int
 
 They only change what you see: the model must still give an intent, and the intents are still checked, saved in the session and written to the audit log.
 
+## Turning intents off
+
+Set `"intents": false` to use the tools as pi offers them, with the selection, presets, policies, command-line tools and audit log of the extension only:
+
+- the model sees the original schemas, without `_intent`, and its answers and history are sent as they are;
+- no call is blocked for a missing intent, and `strictIntent` has no effect;
+- no intent is shown in the conversation or the working message, and `alt+i` is not registered;
+- the audit log records `"intent": null`.
+
+`/tool-intents` still lists the intents the session already holds, for example from before the change. The setting is read when the session starts: run `/reload` after changing it.
+
 ## A strict whitelist
 
 Only the selected tools are active, so only they are declared to the model. Any other tool is blocked, including calls made indirectly from `codemode` scripts or loaded by `tool_search`. Before every turn, the extension checks the active tools again: tools that registered late, such as the tools of an MCP server that connected after the session started, are enabled when they are selected and disabled otherwise.

@@ -13,6 +13,7 @@ type t = {
   defaultPreset: option(string),
   presets: Names.Map.t(Selection.preset),
   tools: list(CommandTool.Spec.t),
+  intents: bool,
   strictIntent: bool,
   showIntents,
   intentHistory,
