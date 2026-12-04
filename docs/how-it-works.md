@@ -34,6 +34,19 @@ The lines appear while the model writes the intents, in the order of the calls. 
 
 While the agent works, pi's working message (`Working…`) shows the current intent instead: the one the model is writing, then the one of the running tool. With parallel calls, it shows the intent of the last tool that started. Calls made by another tool keep the intent of that tool. The default message comes back at the end of the turn.
 
+`showIntents` turns each display off on its own; both are on by default:
+
+```json
+"showIntents": { "conversation": false, "workingMessage": true }
+```
+
+| Key | Default | Description |
+|---|---|---|
+| `conversation` | `true` | The `◆` lines above each answer. When off, new answers add nothing to the conversation; answers of older sessions leave one empty line. |
+| `workingMessage` | `true` | The intent in place of `Working…`. When off, the extension leaves the working message to pi. |
+
+They only change what you see: the model must still give an intent, and the intents are still checked, saved in the session and written to the audit log.
+
 ## A strict whitelist
 
 Only the selected tools are active, so only they are declared to the model. Any other tool is blocked, including calls made indirectly from `codemode` scripts or loaded by `tool_search`. Before every turn, the extension checks the active tools again: tools that registered late, such as the tools of an MCP server that connected after the session started, are enabled when they are selected and disabled otherwise.

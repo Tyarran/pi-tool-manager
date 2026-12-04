@@ -1,9 +1,15 @@
+type showIntents = {
+  conversation: bool,
+  workingMessage: bool,
+};
+
 type t = {
   baseTools: Names.Set.t,
   defaultPreset: option(string),
   presets: Names.Map.t(Selection.preset),
   tools: list(CommandTool.Spec.t),
   strictIntent: bool,
+  showIntents,
   policy: Policy.t,
   audit: option(Audit.config),
 };
@@ -20,6 +26,29 @@ let parsed = (parse, path, json) => {
 let toolNames = parsed(Selection.parseNames);
 
 let preset = _name => parsed(Selection.parsePreset);
+
+let showEverything = {
+  conversation: true,
+  workingMessage: true,
+};
+
+let decodeShowIntents = (path, json) => {
+  let* fields = Decode.object_(path, json);
+  let* conversation =
+    Decode.fieldOr(Decode.bool, "conversation", ~default=true, path, fields);
+  let* workingMessage =
+    Decode.fieldOr(
+      Decode.bool,
+      "workingMessage",
+      ~default=true,
+      path,
+      fields,
+    );
+  Ok({
+    conversation,
+    workingMessage,
+  });
+};
 
 let decodeConfig = (path, json) => {
   let* fields = Decode.object_(path, json);
@@ -58,6 +87,14 @@ let decodeConfig = (path, json) => {
     );
   let* strictIntent =
     Decode.fieldOr(Decode.bool, "strictIntent", ~default=false, path, fields);
+  let* showIntents =
+    Decode.fieldOr(
+      decodeShowIntents,
+      "showIntents",
+      ~default=showEverything,
+      path,
+      fields,
+    );
   let* policy = Policy.decode(~presets=presetNames, path, fields);
   let* audit = Audit.decode(path, fields);
   Ok({
@@ -66,6 +103,7 @@ let decodeConfig = (path, json) => {
     presets,
     tools: List.map(snd, Names.Map.bindings(tools)),
     strictIntent,
+    showIntents,
     policy,
     audit,
   });

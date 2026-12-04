@@ -1,9 +1,15 @@
+type showIntents = {
+  conversation: bool,
+  workingMessage: bool,
+};
+
 type t = {
   baseTools: Names.Set.t,
   defaultPreset: option(string),
   presets: Names.Map.t(Selection.preset),
   tools: list(CommandTool.Spec.t),
   strictIntent: bool,
+  showIntents,
   policy: Policy.t,
   audit: option(Audit.config),
 };

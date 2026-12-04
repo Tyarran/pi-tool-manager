@@ -45,6 +45,44 @@ describe("Config.decode", () => {
     expect(Config.decode(None)) |> toEqual(Ok(None))
   );
 
+  testAll(
+    "decodes which intents to show",
+    [
+      ({|{"baseTools": []}|}, Ok((true, true))),
+      ({|{"baseTools": [], "showIntents": {}}|}, Ok((true, true))),
+      (
+        {|{"baseTools": [], "showIntents": {"conversation": false}}|},
+        Ok((false, true)),
+      ),
+      (
+        {|{"baseTools": [], "showIntents": {"workingMessage": false}}|},
+        Ok((true, false)),
+      ),
+      (
+        {|{"baseTools": [], "showIntents": false}|},
+        Error("pi-tool-manager.showIntents must be an object"),
+      ),
+      (
+        {|{"baseTools": [], "showIntents": {"conversation": "no"}}|},
+        Error("pi-tool-manager.showIntents.conversation must be a boolean"),
+      ),
+    ],
+    ((text, expected)) =>
+    expect(
+      decode(text)
+      |> Result.map(config =>
+           switch (config) {
+           | Some(config: Config.t) => (
+               config.showIntents.conversation,
+               config.showIntents.workingMessage,
+             )
+           | None => (false, false)
+           }
+         ),
+    )
+    |> toEqual(expected)
+  );
+
   test("applies the top-level environment to command-line tools", () =>
     expect(
       decode(

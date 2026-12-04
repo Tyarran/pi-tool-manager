@@ -181,7 +181,7 @@ let streamedText = (call: Transcript.toolCall) =>
 let startStreaming = (pi, call: Transcript.toolCall, text) =>
   if (Tools.takesIntent(Tools.all(pi), call.name)) {
     State.streamIntent(call.id, text);
-    if (State.joinGroup(call.id)) {
+    if (State.showIntents().conversation && State.joinGroup(call.id)) {
       Pi.appendEntry(
         pi,
         Intent.blockEntryType,
@@ -223,13 +223,15 @@ let render = (entry, _options, theme) =>
     Js.Undefined.return(
       PiTui.live(() =>
         switch (
+          State.showIntents().conversation,
           List.filter_map(
             State.displayedIntent,
             State.group(block.firstToolCallId),
-          )
+          ),
         ) {
-        | [] => None
-        | texts => Some(intentLines(theme, texts))
+        | (false, _)
+        | (true, []) => None
+        | (true, texts) => Some(intentLines(theme, texts))
         }
       ),
     )

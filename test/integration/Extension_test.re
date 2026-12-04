@@ -619,6 +619,72 @@ describe("intent display", () => {
   });
 });
 
+describe("showIntents", () => {
+  let answer = [
+    ("a", "read", {|{"path": "a", "_intent": "Read a"}|}),
+    ("b", "edit", {|{"path": "b", "_intent": "Fix b"}|}),
+  ];
+
+  let startShowing = showIntents =>
+    startWith(
+      ~extra={|"showIntents": |} ++ showIntents ++ ",",
+      {|["read", "edit"]|},
+    );
+
+  let shown = fake => (
+    FakePi.renderEntries(fake),
+    fake.FakePi.workingMessages,
+  );
+
+  testAll(
+    "shows the intents where the configuration asks",
+    [
+      (
+        {|{}|},
+        (
+          [{js|<muted>◆ Read a <muted>◆ Fix b|js}],
+          [Some("Read a"), Some("Fix b")],
+        ),
+      ),
+      (
+        {|{"conversation": false}|},
+        ([], [Some("Read a"), Some("Fix b")]),
+      ),
+      (
+        {|{"workingMessage": false}|},
+        ([{js|<muted>◆ Read a <muted>◆ Fix b|js}], []),
+      ),
+      ({|{"conversation": false, "workingMessage": false}|}, ([], [])),
+    ],
+    ((showIntents, expected)) => {
+      let fake = startShowing(showIntents);
+      FakePi.stream(fake, answer);
+      expect(shown(fake)) |> toEqual(expected);
+    },
+  );
+
+  testPromise("still requires and records the intents when none are shown", () => {
+    let fake =
+      startShowing({|{"conversation": false, "workingMessage": false}|});
+    FakePi.respond(
+      fake,
+      [
+        ("a", "read", {|{"path": "a", "_intent": "Read a"}|}),
+        ("b", "read", {|{"path": "b"}|}),
+      ],
+    )
+    |> Js.Promise.then_(((_, texts)) =>
+         Js.Promise.resolve((
+           texts,
+           fake.entries |> List.concat_map(Intent.fromEntry) |> List.length,
+         ))
+       )
+    |> resolvesTo(
+         toEqual(([{|ran read {"path":"a"}|}, missingIntent("read")], 1)),
+       );
+  });
+});
+
 describe("working message", () => {
   let answer = [
     ("a", "read", {|{"path": "a", "_intent": "Read a"}|}),

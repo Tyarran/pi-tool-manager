@@ -132,6 +132,16 @@ let fromSettings = settings =>
   | Error(message) => Invalid(message)
   };
 
+let showIntents = () =>
+  switch (current^) {
+  | Active(config, _) => config.showIntents
+  | NotConfigured
+  | Invalid(_) => {
+      Config.conversation: false,
+      workingMessage: false,
+    }
+  };
+
 let selection = (~known) =>
   switch (get()) {
   | Active(config, session) => Session.selection(config, session, ~known)

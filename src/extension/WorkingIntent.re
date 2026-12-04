@@ -1,9 +1,4 @@
-let isActive = () =>
-  switch (State.get()) {
-  | Active(_) => true
-  | NotConfigured
-  | Invalid(_) => false
-  };
+let isActive = () => State.showIntents().workingMessage;
 
 let show = (context: Pi.context, message) =>
   Pi.setWorkingMessage(context.ui, message);
