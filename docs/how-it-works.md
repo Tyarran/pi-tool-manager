@@ -88,6 +88,7 @@ Writing the log never blocks a call: if the file cannot be written, the error is
 |---|---|
 | `/tool-preset <name>` | Switch to a preset for the current session and reset the `/tool` adjustments. |
 | `/tool +name -name …` | Add or remove tools for the current session, on top of the preset. |
+| `/tool-intents` | Show or hide, above the editor, the 10 latest intents of the session with their time and tool. The list follows new answers and `/tree`; it is never sent to the model. |
 
 Both commands fail without changing anything when a tool is unknown. At session start, the `defaultPreset` is applied with the tools known so far; the others are enabled as soon as they register. The selection is not saved: every new session starts from the `defaultPreset`.
 

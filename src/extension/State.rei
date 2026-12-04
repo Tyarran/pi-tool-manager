@@ -40,6 +40,10 @@ let joinGroup: string => bool;
 
 let closeGroup: unit => unit;
 
+let isHistoryShown: unit => bool;
+
+let setHistoryShown: bool => unit;
+
 let runningIntents: unit => list((string, string));
 
 let updateRunningIntents:

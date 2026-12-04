@@ -120,6 +120,20 @@ let setWorkingMessage = (ui, message) =>
   workingMessage(ui, Js.Undefined.fromOption(message));
 
 [@mel.send]
+external widget:
+  (ui, string, Js.Undefined.t((Js.Json.t, PiTui.theme) => PiTui.component)) =>
+  unit =
+  "setWidget";
+
+let setWidget = (ui, key, content) =>
+  widget(ui, key, Js.Undefined.fromOption(content));
+
+[@mel.send]
+external onSessionTree:
+  (api, [@mel.as "session_tree"] _, (Js.Json.t, context) => unit) => unit =
+  "on";
+
+[@mel.send]
 external onToolExecutionEnd:
   (
     api,

@@ -726,6 +726,101 @@ describe("working message", () => {
   });
 });
 
+describe("/tool-intents", () => {
+  let time = IntentHistory.clock(Js.Date.fromString(FakePi.entryTimestamp));
+
+  let historyLine = (tool, text) =>
+    {js|<dim>|js} ++ time ++ " <accent>" ++ tool ++ {js|<muted> · |js} ++ text;
+
+  let answer = [
+    ("a", "read", {|{"path": "a", "_intent": "Read a"}|}),
+    ("b", "edit", {|{"path": "b", "_intent": "Fix b"}|}),
+  ];
+
+  testPromise("shows the latest intents, then hides them", () => {
+    let fake = start();
+    FakePi.respond(fake, answer)
+    |> Js.Promise.then_(_ => {
+         FakePi.runCommand(fake, "tool-intents", "");
+         let shown = FakePi.widgetLines(fake);
+         FakePi.runCommand(fake, "tool-intents", "");
+         Js.Promise.resolve((shown, FakePi.widgetLines(fake)));
+       })
+    |> resolvesTo(
+         toEqual((
+           Some([
+             historyLine("read", "Read a"),
+             historyLine("edit", "Fix b"),
+           ]),
+           None,
+         )),
+       );
+  });
+
+  test("says when there is no intent yet", () => {
+    let fake = start();
+    FakePi.runCommand(fake, "tool-intents", "");
+    expect(FakePi.widgetLines(fake))
+    |> toEqual(Some(["<muted>No intents in this session yet"]));
+  });
+
+  testPromise("follows the new intents while it is shown", () => {
+    let fake = start();
+    FakePi.runCommand(fake, "tool-intents", "");
+    FakePi.respond(fake, answer)
+    |> Js.Promise.then_(_ => Js.Promise.resolve(FakePi.widgetLines(fake)))
+    |> resolvesTo(
+         toEqual(
+           Some([
+             historyLine("read", "Read a"),
+             historyLine("edit", "Fix b"),
+           ]),
+         ),
+       );
+  });
+
+  testPromise("keeps the 10 latest intents", () => {
+    let fake = start();
+    let calls =
+      List.init(12, index =>
+        (
+          "call-" ++ string_of_int(index),
+          "read",
+          Printf.sprintf({|{"path": "a", "_intent": "Read %d"}|}, index),
+        )
+      );
+    FakePi.respond(fake, calls)
+    |> Js.Promise.then_(_ => {
+         FakePi.runCommand(fake, "tool-intents", "");
+         Js.Promise.resolve(
+           Option.map(
+             lines => (List.length(lines), List.hd(lines)),
+             FakePi.widgetLines(fake),
+           ),
+         );
+       })
+    |> resolvesTo(toEqual(Some((10, historyLine("read", "Read 2")))));
+  });
+
+  testPromise("follows the branch after /tree", () => {
+    let fake = start();
+    FakePi.respond(fake, answer)
+    |> Js.Promise.then_(_ => {
+         FakePi.runCommand(fake, "tool-intents", "");
+         FakePi.navigateTree(fake, []);
+         Js.Promise.resolve(FakePi.widgetLines(fake));
+       })
+    |> resolvesTo(toEqual(Some(["<muted>No intents in this session yet"])));
+  });
+
+  test("reports that the extension is not configured", () => {
+    let fake = start(~settings=None, ());
+    FakePi.runCommand(fake, "tool-intents", "");
+    expect((FakePi.widgetLines(fake), fake.notifications))
+    |> toEqual((None, [("error", "pi-tool-manager is not configured")]));
+  });
+});
+
 describe("strictIntent", () => {
   let startScript = (~strictIntent) =>
     startWith(~strictIntent, ~tools=[script], {|["read", "script"]|});

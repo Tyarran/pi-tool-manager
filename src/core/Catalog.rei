@@ -21,6 +21,8 @@ let auditFailed: string => string;
 
 let notConfigured: string;
 
+let noIntents: string;
+
 let invalidConfiguration: string => string;
 
 let activeTools: Names.Set.t => string;

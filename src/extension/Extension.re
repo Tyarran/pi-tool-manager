@@ -21,6 +21,7 @@ let activate = pi => {
   Pi.onSessionStart(pi, (_event, context) => start(pi, context));
   IntentMiddleware.register(pi);
   WorkingIntent.register(pi);
+  IntentHistoryWidget.register(pi);
   Guard.register(pi);
   Commands.register(pi);
 };

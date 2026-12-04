@@ -15,6 +15,7 @@ type t = {
   mutable entries: list(Js.Json.t),
   mutable sessionId: string,
   mutable workingMessages: list(option(string)),
+  mutable widget: option((Js.Json.t, PiTui.theme) => PiTui.component),
   entryRenderers: Hashtbl.t(string, entryRenderer),
 }
 and entryRenderer =
@@ -36,6 +37,9 @@ type ui = {
   notify: (string, string) => unit,
   confirm: (string, string) => Js.Promise.t(bool),
   setWorkingMessage: Js.Undefined.t(string) => unit,
+  setWidget:
+    (string, Js.Undefined.t((Js.Json.t, PiTui.theme) => PiTui.component)) =>
+    unit,
 };
 
 type sessionManager = {
@@ -119,6 +123,7 @@ let create = settings => {
     entries: [],
     sessionId: "session-1",
     workingMessages: [],
+    widget: None,
     entryRenderers: Hashtbl.create(2),
   };
   List.iter(
@@ -155,10 +160,13 @@ let infoOf = (fake, tool: tool) =>
 let annotate = (fake, name, annotations) =>
   Hashtbl.replace(fake.annotations, name, annotations);
 
+let entryTimestamp = "2026-12-04T10:30:00.000Z";
+
 let customEntry = (customType, data) =>
   Js.Json.object_(
     Js.Dict.fromList([
       ("type", Js.Json.string("custom")),
+      ("timestamp", Js.Json.string(entryTimestamp)),
       ("customType", Js.Json.string(customType)),
       ("data", data),
     ]),
@@ -202,6 +210,8 @@ let context = fake => {
       setWorkingMessage: message =>
         fake.workingMessages =
           fake.workingMessages @ [Js.Undefined.toOption(message)],
+      setWidget: (_key, content) =>
+        fake.widget = Js.Undefined.toOption(content),
     }),
   hasUI: Option.is_some(fake.answer),
   sessionManager:
@@ -229,6 +239,11 @@ let startSession = (~sessionId="session-1", fake) => {
 let startTurn = fake => emit(fake, "turn_start", Js.Json.null);
 
 let endTurn = fake => emit(fake, "turn_end", Js.Json.null);
+
+let navigateTree = (fake, entries) => {
+  fake.entries = entries;
+  emit(fake, "session_tree", Js.Json.null);
+};
 
 let transform = (fake, event, field, initial) =>
   List.fold_left(
@@ -471,6 +486,17 @@ type messageUpdate = {
   message: Js.Json.t,
   assistantMessageEvent: streamEvent,
 };
+
+[@mel.send]
+external renderComponent: (PiTui.component, int) => array(string) = "render";
+
+let widgetLines = fake =>
+  fake.widget
+  |> Option.map(content =>
+       renderComponent(content(Js.Json.null, theme), 80)
+       |> Array.to_list
+       |> List.map(String.trim)
+     );
 
 let stream = (fake, calls) => {
   let message = assistantMessage(calls);

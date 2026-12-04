@@ -95,6 +95,11 @@ let onAgentEnd: (api, (Js.Json.t, context) => unit) => unit;
 
 let setWorkingMessage: (ui, option(string)) => unit;
 
+let setWidget:
+  (ui, string, option((Js.Json.t, PiTui.theme) => PiTui.component)) => unit;
+
+let onSessionTree: (api, (Js.Json.t, context) => unit) => unit;
+
 let onTurnEnd: (api, (Js.Json.t, context) => unit) => unit;
 
 let entries: sessionManager => array(Js.Json.t);

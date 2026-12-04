@@ -28,6 +28,8 @@ let intentGroups = ref(Names.Map.empty);
 
 let runningIntentList = ref([]);
 
+let historyShown = ref(false);
+
 let openGroup = ref(None);
 
 let auditState =
@@ -51,7 +53,12 @@ let startIntents = (~sessionId) => {
   intentGroups := Names.Map.empty;
   openGroup := None;
   runningIntentList := [];
+  historyShown := false;
 };
+
+let isHistoryShown = () => historyShown^;
+
+let setHistoryShown = shown => historyShown := shown;
 
 let runningIntents = () => runningIntentList^;
 

@@ -98,6 +98,8 @@ let auditFailed = message =>
 
 let notConfigured = Config.key ++ " is not configured";
 
+let noIntents = "No intents in this session yet";
+
 let invalidConfiguration = message =>
   Printf.sprintf(
     "%s is disabled, fix its configuration: %s",

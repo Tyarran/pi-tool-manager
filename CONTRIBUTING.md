@@ -53,6 +53,7 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 | `IntentSchema` | Adds `_intent` to a parameter schema, or says why it cannot without changing the schema's meaning |
 | `IntentLedger` | Intents of the calls of a session, from the model's answer to the end of the call, and their inheritance by nested calls |
 | `Transcript` | Tool calls of assistant messages and tool declarations of system messages, read and replaced as JSON |
+| `IntentHistory` | Latest declared intents of a branch, with their time |
 | `Catalog` | Texts shown to the model and to the user |
 | `CommandTool.Token` | Literal and placeholder tokens of a command |
 | `CommandTool.ShellTemplate` | Tokenization of shell commands and the placement rules of their placeholders |
@@ -72,11 +73,12 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 
 | Module | Responsibility |
 |---|---|
-| `State` | The only module-level mutable state: configuration, session, intent ledger, known, streamed and running intents, reported schemas, audit session, log directory |
+| `State` | The only module-level mutable state: configuration, session, intent ledger, known, streamed and running intents, whether the intent history is shown, reported schemas, audit session, log directory |
 | `Tools` | The tools registered in pi, read once per event: names, lookup by name, whether a tool takes an intent |
 | `Guard` | Keeps the active tools in sync, and decides each call: intent, selection, `strictIntent`, policies and confirmation |
 | `IntentMiddleware` | Adds `_intent` to the declarations and history sent to the model, takes it out of finished answers, keeps the ledger up to date, and draws the intent block of each call |
 | `WorkingIntent` | Shows the current intent in pi's working message |
+| `IntentHistoryWidget` | `/tool-intents`: the latest intents in a widget above the editor |
 | `AuditLog` | Writes the audit events |
 | `Commands` | `/tool-preset` and `/tool` |
 | `CommandTools` | Registration of the command-line tools |

@@ -33,7 +33,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing code: it holds the archi
 | Which tools are selected | `core/Selection`, `core/Session`, `core/Glob` |
 | Whether a call is allowed | `extension/Guard` (intent, selection, `strictIntent`, policies, confirmation), `core/Session.allows`, `core/Policy` |
 | Reading the tools registered in pi | `extension/Tools`: call `Tools.all(pi)` once per event and pass the list down |
-| The `_intent` argument | `core/Intent` (reading, restoring, persisting), `core/IntentSchema` (schemas), `core/IntentLedger` (lifecycle), `core/Transcript` (messages), `extension/IntentMiddleware` (events and the intent block), `extension/WorkingIntent` (working message) |
+| The `_intent` argument | `core/Intent` (reading, restoring, persisting), `core/IntentSchema` (schemas), `core/IntentLedger` (lifecycle), `core/Transcript` (messages), `extension/IntentMiddleware` (events and the intent block), `extension/WorkingIntent` (working message), `core/IntentHistory` and `extension/IntentHistoryWidget` (`/tool-intents`) |
 | What the model reads | `core/Catalog`, `core/IntentSchema` |
 | Command-line tools | `core/commandTool/*` (pure), `extension/CommandTools`, `extension/Runner`, `extension/Logs` |
 | Audit log | `core/Audit` (events), `extension/AuditLog` (writing) |
