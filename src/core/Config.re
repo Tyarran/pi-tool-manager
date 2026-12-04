@@ -3,6 +3,8 @@ type showIntents = {
   workingMessage: bool,
 };
 
+type intentHistory = {limit: int};
+
 type t = {
   baseTools: Names.Set.t,
   defaultPreset: option(string),
@@ -10,6 +12,7 @@ type t = {
   tools: list(CommandTool.Spec.t),
   strictIntent: bool,
   showIntents,
+  intentHistory,
   policy: Policy.t,
   audit: option(Audit.config),
 };
@@ -48,6 +51,21 @@ let decodeShowIntents = (path, json) => {
     conversation,
     workingMessage,
   });
+};
+
+let defaultIntentHistory = { limit: 10 };
+
+let decodeIntentHistory = (path, json) => {
+  let* fields = Decode.object_(path, json);
+  let* limit =
+    Decode.fieldOr(
+      Decode.positiveInt,
+      "limit",
+      ~default=defaultIntentHistory.limit,
+      path,
+      fields,
+    );
+  Ok({ limit: limit });
 };
 
 let decodeConfig = (path, json) => {
@@ -95,6 +113,14 @@ let decodeConfig = (path, json) => {
       path,
       fields,
     );
+  let* intentHistory =
+    Decode.fieldOr(
+      decodeIntentHistory,
+      "intentHistory",
+      ~default=defaultIntentHistory,
+      path,
+      fields,
+    );
   let* policy = Policy.decode(~presets=presetNames, path, fields);
   let* audit = Audit.decode(path, fields);
   Ok({
@@ -104,6 +130,7 @@ let decodeConfig = (path, json) => {
     tools: List.map(snd, Names.Map.bindings(tools)),
     strictIntent,
     showIntents,
+    intentHistory,
     policy,
     audit,
   });

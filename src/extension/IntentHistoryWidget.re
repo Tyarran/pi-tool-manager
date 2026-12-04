@@ -1,7 +1,5 @@
 let key = "pi-tool-manager.intent-history";
 
-let limit = 10;
-
 let line = (theme, item: IntentHistory.item) =>
   PiTui.fg(theme, "dim", IntentHistory.clock(item.time))
   ++ " "
@@ -16,7 +14,8 @@ let content = (items, _tui, theme) =>
     },
   );
 
-let draw = (context: Pi.context) =>
+let draw = (context: Pi.context, ~limit) => {
+  State.setHistoryLimit(Some(limit));
   Pi.setWidget(
     context.ui,
     key,
@@ -29,20 +28,30 @@ let draw = (context: Pi.context) =>
       ),
     ),
   );
+};
+
+let hide = (context: Pi.context) => {
+  State.setHistoryLimit(None);
+  Pi.setWidget(context.ui, key, None);
+};
 
 let refresh = (_event, context) =>
-  if (State.isHistoryShown()) {
-    draw(context);
+  Option.iter(limit => draw(context, ~limit), State.historyLimit());
+
+let answer = (config: Config.t, context: Pi.context, request) =>
+  switch (request: CommandParser.historyRequest, State.historyLimit()) {
+  | (Toggle, Some(_)) => hide(context)
+  | (Toggle, None) => draw(context, ~limit=config.intentHistory.limit)
+  | (Show(limit), _) => draw(context, ~limit)
   };
 
-let toggle = (_args, context: Pi.context) =>
+let toggle = (args, context: Pi.context) =>
   switch (State.get()) {
-  | Active(_) when State.isHistoryShown() =>
-    State.setHistoryShown(false);
-    Pi.setWidget(context.ui, key, None);
-  | Active(_) =>
-    State.setHistoryShown(true);
-    draw(context);
+  | Active(config, _) =>
+    switch (CommandParser.historyRequest(args)) {
+    | Ok(request) => answer(config, context, request)
+    | Error(message) => Pi.notify(context.ui, message, `error)
+    }
   | (NotConfigured | Invalid(_)) as state =>
     Option.iter(
       message => Pi.notify(context.ui, message, `error),
@@ -55,7 +64,7 @@ let register = pi => {
     pi,
     "tool-intents",
     {
-      description: "Show or hide the latest intents of the session above the editor",
+      description: "Show or hide the latest intents of the session above the editor: /tool-intents [count]",
       handler: toggle,
     },
   );

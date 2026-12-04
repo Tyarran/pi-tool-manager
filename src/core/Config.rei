@@ -3,6 +3,8 @@ type showIntents = {
   workingMessage: bool,
 };
 
+type intentHistory = {limit: int};
+
 type t = {
   baseTools: Names.Set.t,
   defaultPreset: option(string),
@@ -10,6 +12,7 @@ type t = {
   tools: list(CommandTool.Spec.t),
   strictIntent: bool,
   showIntents,
+  intentHistory,
   policy: Policy.t,
   audit: option(Audit.config),
 };

@@ -28,7 +28,7 @@ let intentGroups = ref(Names.Map.empty);
 
 let runningIntentList = ref([]);
 
-let historyShown = ref(false);
+let historyLimitShown = ref(None);
 
 let openGroup = ref(None);
 
@@ -53,12 +53,12 @@ let startIntents = (~sessionId) => {
   intentGroups := Names.Map.empty;
   openGroup := None;
   runningIntentList := [];
-  historyShown := false;
+  historyLimitShown := None;
 };
 
-let isHistoryShown = () => historyShown^;
+let historyLimit = () => historyLimitShown^;
 
-let setHistoryShown = shown => historyShown := shown;
+let setHistoryLimit = limit => historyLimitShown := limit;
 
 let runningIntents = () => runningIntentList^;
 

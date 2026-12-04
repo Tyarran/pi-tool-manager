@@ -819,6 +819,81 @@ describe("/tool-intents", () => {
     expect((FakePi.widgetLines(fake), fake.notifications))
     |> toEqual((None, [("error", "pi-tool-manager is not configured")]));
   });
+
+  let manyCalls =
+    List.init(12, index =>
+      (
+        "call-" ++ string_of_int(index),
+        "read",
+        Printf.sprintf({|{"path": "a", "_intent": "Read %d"}|}, index),
+      )
+    );
+
+  let lineCount = fake => Option.map(List.length, FakePi.widgetLines(fake));
+
+  let startLimited = () =>
+    startWith(
+      ~extra={|"intentHistory": {"limit": 5},|},
+      {|["read", "edit"]|},
+    );
+
+  testPromise("uses the limit of the settings", () => {
+    let fake = startLimited();
+    FakePi.respond(fake, manyCalls)
+    |> Js.Promise.then_(_ => {
+         FakePi.runCommand(fake, "tool-intents", "");
+         Js.Promise.resolve(lineCount(fake));
+       })
+    |> resolvesTo(toEqual(Some(5)));
+  });
+
+  testPromise(
+    "lets the command override the limit, and keeps it while shown", () => {
+    let fake = startLimited();
+    FakePi.respond(fake, manyCalls)
+    |> Js.Promise.then_(_ => {
+         FakePi.runCommand(fake, "tool-intents", "3");
+         let shown = lineCount(fake);
+         FakePi.runCommand(fake, "tool-intents", "8");
+         let resized = lineCount(fake);
+         FakePi.respond(
+           fake,
+           [("x", "read", {|{"path": "x", "_intent": "Read x"}|})],
+         )
+         |> Js.Promise.then_(_ =>
+              Js.Promise.resolve((shown, resized, lineCount(fake)))
+            );
+       })
+    |> resolvesTo(toEqual((Some(3), Some(8), Some(8))));
+  });
+
+  testPromise("goes back to the settings after the widget is hidden", () => {
+    let fake = startLimited();
+    FakePi.respond(fake, manyCalls)
+    |> Js.Promise.then_(_ => {
+         FakePi.runCommand(fake, "tool-intents", "3");
+         FakePi.runCommand(fake, "tool-intents", "");
+         let hidden = lineCount(fake);
+         FakePi.runCommand(fake, "tool-intents", "");
+         Js.Promise.resolve((hidden, lineCount(fake)));
+       })
+    |> resolvesTo(toEqual((None, Some(5))));
+  });
+
+  test("reports an invalid count and leaves the widget alone", () => {
+    let fake = start();
+    FakePi.runCommand(fake, "tool-intents", "many");
+    expect((FakePi.widgetLines(fake), fake.notifications))
+    |> toEqual((
+         None,
+         [
+           (
+             "error",
+             "Usage: /tool-intents [count], where count is a positive integer",
+           ),
+         ],
+       ));
+  });
 });
 
 describe("strictIntent", () => {

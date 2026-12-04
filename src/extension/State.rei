@@ -40,9 +40,9 @@ let joinGroup: string => bool;
 
 let closeGroup: unit => unit;
 
-let isHistoryShown: unit => bool;
+let historyLimit: unit => option(int);
 
-let setHistoryShown: bool => unit;
+let setHistoryLimit: option(int) => unit;
 
 let runningIntents: unit => list((string, string));
 

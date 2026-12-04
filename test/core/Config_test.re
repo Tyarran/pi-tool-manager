@@ -46,6 +46,36 @@ describe("Config.decode", () => {
   );
 
   testAll(
+    "decodes how many intents the history shows",
+    [
+      ({|{"baseTools": []}|}, Ok(10)),
+      ({|{"baseTools": [], "intentHistory": {}}|}, Ok(10)),
+      ({|{"baseTools": [], "intentHistory": {"limit": 25}}|}, Ok(25)),
+      (
+        {|{"baseTools": [], "intentHistory": {"limit": 0}}|},
+        Error(
+          "pi-tool-manager.intentHistory.limit must be a positive integer",
+        ),
+      ),
+      (
+        {|{"baseTools": [], "intentHistory": 5}|},
+        Error("pi-tool-manager.intentHistory must be an object"),
+      ),
+    ],
+    ((text, expected)) =>
+    expect(
+      decode(text)
+      |> Result.map(config =>
+           switch (config) {
+           | Some(config: Config.t) => config.intentHistory.limit
+           | None => 0
+           }
+         ),
+    )
+    |> toEqual(expected)
+  );
+
+  testAll(
     "decodes which intents to show",
     [
       ({|{"baseTools": []}|}, Ok((true, true))),
