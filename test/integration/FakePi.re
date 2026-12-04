@@ -8,6 +8,7 @@ type t = {
   mutable active: Names.Set.t,
   handlers: Hashtbl.t(string, handler),
   commands: Hashtbl.t(string, Pi.command),
+  shortcuts: Hashtbl.t(string, Pi.shortcut),
   mutable notifications: list((string, string)),
   annotations: Hashtbl.t(string, Pi.annotations),
   mutable answer: option(bool),
@@ -28,6 +29,7 @@ type api = {
   setActiveTools: array(string) => unit,
   on: (string, handler) => unit,
   registerCommand: (string, Pi.command) => unit,
+  registerShortcut: (string, Pi.shortcut) => unit,
   registerTool: tool => unit,
   appendEntry: (string, Js.Json.t) => unit,
   registerEntryRenderer: (string, entryRenderer) => unit,
@@ -116,6 +118,7 @@ let create = settings => {
     active: Names.Set.empty,
     handlers: Hashtbl.create(8),
     commands: Hashtbl.create(4),
+    shortcuts: Hashtbl.create(2),
     notifications: [],
     annotations: Hashtbl.create(4),
     answer: None,
@@ -190,6 +193,8 @@ let api = fake =>
     on: (event, handler) => Hashtbl.add(fake.handlers, event, handler),
     registerCommand: (name, command) =>
       Hashtbl.replace(fake.commands, name, command),
+    registerShortcut: (key, shortcut) =>
+      Hashtbl.replace(fake.shortcuts, key, shortcut),
     registerTool: register(fake),
     appendEntry: (customType, data) =>
       fake.entries = fake.entries @ [customEntry(customType, data)],
@@ -307,6 +312,12 @@ let blockReason = (~id="direct", ~parent=?, ~input=emptyInput, fake, toolName) =
             ),
        )
      );
+
+let pressShortcut = (fake, key) =>
+  switch (Hashtbl.find_opt(fake.shortcuts, key)) {
+  | Some(shortcut) => shortcut.handler(context(fake))
+  | None => failwith("unknown shortcut " ++ key)
+  };
 
 let runCommand = (fake, name, args) =>
   switch (Hashtbl.find_opt(fake.commands, name)) {

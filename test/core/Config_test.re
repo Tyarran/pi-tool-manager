@@ -76,6 +76,33 @@ describe("Config.decode", () => {
   );
 
   testAll(
+    "decodes the shortcut of the intent history",
+    [
+      ({|{"baseTools": []}|}, Ok(Some("alt+i"))),
+      (
+        {|{"baseTools": [], "intentHistory": {"shortcut": "ctrl+shift+i"}}|},
+        Ok(Some("ctrl+shift+i")),
+      ),
+      ({|{"baseTools": [], "intentHistory": {"shortcut": " "}}|}, Ok(None)),
+      (
+        {|{"baseTools": [], "intentHistory": {"shortcut": false}}|},
+        Error("pi-tool-manager.intentHistory.shortcut must be a string"),
+      ),
+    ],
+    ((text, expected)) =>
+    expect(
+      decode(text)
+      |> Result.map(config =>
+           switch (config) {
+           | Some(config: Config.t) => config.intentHistory.shortcut
+           | None => None
+           }
+         ),
+    )
+    |> toEqual(expected)
+  );
+
+  testAll(
     "decodes which intents to show",
     [
       ({|{"baseTools": []}|}, Ok((true, true))),

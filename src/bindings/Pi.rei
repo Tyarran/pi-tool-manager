@@ -136,6 +136,13 @@ let registerTool: (api, PiTool.definition('params)) => unit;
 
 let registerCommand: (api, string, command) => unit;
 
+type shortcut = {
+  description: string,
+  handler: context => unit,
+};
+
+let registerShortcut: (api, string, shortcut) => unit;
+
 let onSessionStart: (api, (Js.Json.t, context) => unit) => unit;
 
 let onBeforeAgentStart: (api, (Js.Json.t, context) => unit) => unit;

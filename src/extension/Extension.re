@@ -7,6 +7,7 @@ let start = (pi, context: Pi.context) => {
   switch (state) {
   | Active(config, session) =>
     List.iter(CommandTools.register(pi), config.tools);
+    IntentHistoryWidget.registerShortcut(pi);
     Guard.apply(pi, config, session, ~known=Tools.names(Tools.all(pi)));
   | Invalid(_) =>
     Option.iter(

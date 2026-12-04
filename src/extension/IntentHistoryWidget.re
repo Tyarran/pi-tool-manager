@@ -59,6 +59,25 @@ let toggle = (args, context: Pi.context) =>
     )
   };
 
+let registerShortcut = pi =>
+  switch (State.get()) {
+  | Active(config, _) =>
+    Option.iter(
+      key =>
+        Pi.registerShortcut(
+          pi,
+          key,
+          {
+            description: "Show or hide the latest intents of the session",
+            handler: context => toggle("", context),
+          },
+        ),
+      config.intentHistory.shortcut,
+    )
+  | NotConfigured
+  | Invalid(_) => ()
+  };
+
 let register = pi => {
   Pi.registerCommand(
     pi,

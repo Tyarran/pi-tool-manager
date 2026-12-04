@@ -3,7 +3,10 @@ type showIntents = {
   workingMessage: bool,
 };
 
-type intentHistory = {limit: int};
+type intentHistory = {
+  limit: int,
+  shortcut: option(string),
+};
 
 type t = {
   baseTools: Names.Set.t,

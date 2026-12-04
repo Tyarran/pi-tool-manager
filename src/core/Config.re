@@ -3,7 +3,10 @@ type showIntents = {
   workingMessage: bool,
 };
 
-type intentHistory = {limit: int};
+type intentHistory = {
+  limit: int,
+  shortcut: option(string),
+};
 
 type t = {
   baseTools: Names.Set.t,
@@ -53,7 +56,16 @@ let decodeShowIntents = (path, json) => {
   });
 };
 
-let defaultIntentHistory = { limit: 10 };
+let defaultIntentHistory = {
+  limit: 10,
+  shortcut: Some("alt+i"),
+};
+
+let shortcutOf = text =>
+  switch (String.trim(text)) {
+  | "" => None
+  | key => Some(key)
+  };
 
 let decodeIntentHistory = (path, json) => {
   let* fields = Decode.object_(path, json);
@@ -65,7 +77,17 @@ let decodeIntentHistory = (path, json) => {
       path,
       fields,
     );
-  Ok({ limit: limit });
+  let* shortcut =
+    Decode.optionalField(Decode.string, "shortcut", path, fields);
+  Ok({
+    limit,
+    shortcut:
+      Option.fold(
+        ~none=defaultIntentHistory.shortcut,
+        ~some=shortcutOf,
+        shortcut,
+      ),
+  });
 };
 
 let decodeConfig = (path, json) => {

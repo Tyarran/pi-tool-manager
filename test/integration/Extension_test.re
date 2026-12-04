@@ -880,6 +880,45 @@ describe("/tool-intents", () => {
     |> resolvesTo(toEqual((None, Some(5))));
   });
 
+  testPromise("toggles the list with alt+i", () => {
+    let fake = start();
+    FakePi.respond(fake, answer)
+    |> Js.Promise.then_(_ => {
+         FakePi.pressShortcut(fake, "alt+i");
+         let shown = FakePi.widgetLines(fake);
+         FakePi.pressShortcut(fake, "alt+i");
+         Js.Promise.resolve((shown, FakePi.widgetLines(fake)));
+       })
+    |> resolvesTo(
+         toEqual((
+           Some([
+             historyLine("read", "Read a"),
+             historyLine("edit", "Fix b"),
+           ]),
+           None,
+         )),
+       );
+  });
+
+  testAll(
+    "registers the shortcut of the configuration",
+    [
+      ("", ["alt+i"]),
+      ({|"intentHistory": {"shortcut": "ctrl+shift+i"},|}, ["ctrl+shift+i"]),
+      ({|"intentHistory": {"shortcut": ""},|}, []),
+    ],
+    ((extra, expected)) => {
+      let fake = startWith(~extra, {|["read"]|});
+      expect(List.of_seq(Hashtbl.to_seq_keys(fake.shortcuts)))
+      |> toEqual(expected);
+    },
+  );
+
+  test("registers no shortcut when not configured", () => {
+    let fake = start(~settings=None, ());
+    expect(Hashtbl.length(fake.shortcuts)) |> toEqual(0);
+  });
+
   test("reports an invalid count and leaves the widget alone", () => {
     let fake = start();
     FakePi.runCommand(fake, "tool-intents", "many");

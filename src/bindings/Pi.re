@@ -207,6 +207,15 @@ external registerTool: (api, PiTool.definition('params)) => unit =
 [@mel.send]
 external registerCommand: (api, string, command) => unit = "registerCommand";
 
+type shortcut = {
+  description: string,
+  handler: context => unit,
+};
+
+[@mel.send]
+external registerShortcut: (api, string, shortcut) => unit =
+  "registerShortcut";
+
 [@mel.send]
 external onSessionStart:
   (api, [@mel.as "session_start"] _, (Js.Json.t, context) => unit) => unit =
