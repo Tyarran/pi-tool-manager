@@ -525,6 +525,316 @@ describe("intents", () => {
   });
 });
 
+describe("streamed intents", () => {
+  let showsIntent = seen =>
+    List.exists(text => Js.String.includes(~search="_intent", text), seen);
+
+  let streamedRead = (~id="a", ~path="a", intent) => [
+    FakePi.Start(id),
+    Delta(id, Some({|{"path": "|} ++ path ++ {|"}|})),
+    Delta(id, Some({|{"path": "|} ++ path ++ {|", "_intent": "Rea"}|})),
+    Delta(id, None),
+    Delta(
+      id,
+      Some({|{"path": "|} ++ path ++ {|", "_intent": |} ++ intent ++ "}"),
+    ),
+    End(id, {|{"path": "|} ++ path ++ {|", "_intent": |} ++ intent ++ "}"),
+  ];
+
+  let intents = fake =>
+    fake.FakePi.entries
+    |> List.concat_map(IntentEntry.fromEntry)
+    |> List.map((declared: IntentEntry.declared) => declared.text);
+
+  test("never leaves the intent in the arguments pi draws", () => {
+    let (_, seen) =
+      FakePi.streamEvents(
+        start(),
+        [("a", "read")],
+        streamedRead({|"Read a"|}),
+      );
+    expect((showsIntent(seen), List.rev(seen) |> List.hd))
+    |> toEqual((false, {|{"path":"a"}|}));
+  });
+
+  testPromise("runs the call with the intent it streamed", () => {
+    let fake = start();
+    FakePi.respondStreamed(
+      fake,
+      [("a", "read")],
+      streamedRead({|"Read a"|}),
+    )
+    |> Js.Promise.then_(((message, texts, _)) =>
+         Js.Promise.resolve((
+           texts,
+           intents(fake),
+           Transcript.toolCalls(message)
+           |> List.map((call: Transcript.toolCall) =>
+                Js.Json.stringify(call.arguments)
+              ),
+         ))
+       )
+    |> resolvesTo(
+         toEqual((
+           [{|ran read {"path":"a"}|}],
+           ["Read a"],
+           [{|{"path":"a"}|}],
+         )),
+       );
+  });
+
+  testPromise("takes an intent streamed before the other arguments", () => {
+    let fake = start();
+    FakePi.respondStreamed(
+      fake,
+      [("a", "read")],
+      [
+        Start("a"),
+        Delta("a", Some({|{"_intent": "Re"}|})),
+        Delta("a", Some({|{"_intent": "Read a"}|})),
+        Delta("a", Some({|{"_intent": "Read a", "path": "a"}|})),
+        End("a", {|{"_intent": "Read a", "path": "a"}|}),
+      ],
+    )
+    |> Js.Promise.then_(((_, texts, seen)) =>
+         Js.Promise.resolve((texts, intents(fake), showsIntent(seen)))
+       )
+    |> resolvesTo(
+         toEqual(([{|ran read {"path":"a"}|}], ["Read a"], false)),
+       );
+  });
+
+  testPromise("blocks the calls that streamed an invalid intent", () => {
+    let fake = start();
+    FakePi.respondStreamed(
+      fake,
+      [("a", "read"), ("b", "edit"), ("c", "read")],
+      streamedRead(~id="a", {|"  "|})
+      @ streamedRead(~id="b", ~path="b", "3")
+      @ [
+        Start("c"),
+        Delta("c", Some({|{"path": "c"}|})),
+        End("c", {|{"path": "c"}|}),
+      ],
+    )
+    |> Js.Promise.then_(((_, texts, seen)) =>
+         Js.Promise.resolve((texts, showsIntent(seen)))
+       )
+    |> resolvesTo(
+         toEqual((
+           [
+             missingIntent("read") ++ " The one given is empty.",
+             missingIntent("edit") ++ " \"_intent\" must be a string.",
+             missingIntent("read"),
+           ],
+           false,
+         )),
+       );
+  });
+
+  testPromise(
+    "reads the final arguments when they hold no streamed intent", () => {
+    let fake = start();
+    FakePi.respondStreamed(
+      fake,
+      [("a", "read")],
+      [
+        Start("a"),
+        Delta("a", Some({|{"path": "a", "_intent": "Read a"}|})),
+        End("a", "{}"),
+      ],
+    )
+    |> Js.Promise.then_(((_, texts, _)) =>
+         Js.Promise.resolve((texts, intents(fake)))
+       )
+    |> resolvesTo(toEqual(([missingIntent("read")], [])));
+  });
+
+  testPromise("cleans calls streamed side by side", () => {
+    let fake = start();
+    FakePi.respondStreamed(
+      fake,
+      [("a", "read"), ("b", "read")],
+      [
+        Start("a"),
+        Delta("a", Some({|{"path": "a", "_intent": "Read"}|})),
+        Start("b"),
+        Delta("b", Some({|{"path": "b"}|})),
+        Delta("a", Some({|{"path": "a", "_intent": "Read a"}|})),
+        Delta("b", Some({|{"path": "b", "_intent": "Read b"}|})),
+        End("a", {|{"path": "a", "_intent": "Read a"}|}),
+        End("b", {|{"path": "b", "_intent": "Read b"}|}),
+      ],
+    )
+    |> Js.Promise.then_(((_, texts, seen)) =>
+         Js.Promise.resolve((
+           texts,
+           showsIntent(seen),
+           FakePi.renderEntries(fake),
+         ))
+       )
+    |> resolvesTo(
+         toEqual((
+           [{|ran read {"path":"a"}|}, {|ran read {"path":"b"}|}],
+           false,
+           [{js|<muted>◆ Read a <muted>◆ Read b|js}],
+         )),
+       );
+  });
+
+  testPromise("leaves the _intent of a tool that declares its own", () => {
+    let fake = startWith(~tools=[ownIntent], {|["read", "own_intent"]|});
+    FakePi.startTurn(fake);
+    FakePi.respondStreamed(
+      fake,
+      [("a", "own_intent")],
+      [
+        Start("a"),
+        Delta("a", Some({|{"_intent": "mine"}|})),
+        End("a", {|{"_intent": "mine"}|}),
+      ],
+    )
+    |> Js.Promise.then_(((_, texts, seen)) =>
+         Js.Promise.resolve((texts, seen))
+       )
+    |> resolvesTo(
+         toEqual((
+           [{|ran own_intent {"_intent":"mine"}|}],
+           [{|{}|}, {|{"_intent":"mine"}|}, {|{"_intent":"mine"}|}],
+         )),
+       );
+  });
+
+  test("leaves the arguments alone when intents are off", () => {
+    let fake = startWith(~extra={|"intents": false,|}, {|["read", "edit"]|});
+    let (message, seen) =
+      FakePi.streamEvents(
+        fake,
+        [("a", "read")],
+        streamedRead({|"Read a"|}),
+      );
+    expect((
+      showsIntent(seen),
+      FakePi.finalize(fake, message) === message,
+      fake.entries,
+      fake.workingMessages,
+    ))
+    |> toEqual((true, true, [], []));
+  });
+
+  testPromise("forgets the intent of an aborted answer", () => {
+    let fake = start();
+    let (message, seen) =
+      FakePi.streamEvents(
+        fake,
+        [("a", "read")],
+        [
+          Start("a"),
+          Delta("a", Some({|{"path": "a", "_intent": "Rea"}|})),
+        ],
+      );
+    let finalized = FakePi.finalize(fake, message);
+    FakePi.endTurn(fake);
+    FakePi.blockReason(~id="a", fake, "read")
+    |> Js.Promise.then_(reason =>
+         Js.Promise.resolve((
+           reason,
+           showsIntent(seen),
+           intents(fake),
+           Transcript.toolCalls(finalized)
+           |> List.map((call: Transcript.toolCall) =>
+                Js.Json.stringify(call.arguments)
+              ),
+         ))
+       )
+    |> resolvesTo(
+         toEqual((
+           Some(missingIntent("read")),
+           false,
+           ["Rea"],
+           [{|{"path":"a"}|}],
+         )),
+       );
+  });
+
+  test("shows the intent while it streams", () => {
+    let fake = start();
+    ignore(
+      FakePi.streamEvents(
+        fake,
+        [("a", "read")],
+        streamedRead({|"Read a"|}),
+      ),
+    );
+    expect((fake.workingMessages, FakePi.renderEntries(fake)))
+    |> toEqual(([Some("Rea"), Some("Read a")], [{js|<muted>◆ Read a|js}]));
+  });
+
+  testPromise("sends the streamed intent back to the model", () => {
+    let fake = start();
+    FakePi.respondStreamed(
+      fake,
+      [("a", "read")],
+      streamedRead({|"Read a"|}),
+    )
+    |> Js.Promise.then_(((message, _, _)) =>
+         Js.Promise.resolve(
+           FakePi.project(fake, "[" ++ Js.Json.stringify(message) ++ "]")
+           |> Js.Json.decodeArray
+           |> Option.get
+           |> Array.to_list
+           |> List.concat_map(Transcript.toolCalls)
+           |> List.map((call: Transcript.toolCall) =>
+                Js.Json.stringify(call.arguments)
+              ),
+         )
+       )
+    |> resolvesTo(toEqual([{|{"path":"a","_intent":"Read a"}|}]));
+  });
+
+  testPromise("passes a streamed intent to nested calls", () => {
+    let fake =
+      startWith(~strictIntent=true, ~tools=[script], {|["read", "script"]|});
+    FakePi.startTurn(fake);
+    FakePi.respondStreamed(
+      fake,
+      [("s", "script")],
+      [
+        Start("s"),
+        Delta("s", Some({|{"_intent": "Run the script"}|})),
+        End("s", {|{"_intent": "Run the script"}|}),
+      ],
+    )
+    |> Js.Promise.then_(((_, texts, _)) => Js.Promise.resolve(texts))
+    |> resolvesTo(toEqual([{|ran read {"path":"a"}|}]));
+  });
+
+  testPromise("records the streamed intent in the audit log", () => {
+    let file = tempFile();
+    let fake =
+      start(~settings=Some(auditSettings(~file, {|["read", "edit"]|})), ());
+    FakePi.respondStreamed(
+      fake,
+      [("a", "read")],
+      streamedRead({|"Read the file"|}),
+    )
+    |> Js.Promise.then_(_ =>
+         Js.Promise.resolve(
+           readEvents(file)
+           |> List.map(event =>
+                (
+                  List.assoc_opt("intent", event),
+                  List.assoc_opt("intentSource", event),
+                )
+              ),
+         )
+       )
+    |> resolvesTo(
+         toEqual([(Some({|"Read the file"|}), Some({|"declared"|}))]),
+       );
+  });
+});
+
 describe("intent display", () => {
   let intentLine = text => {js|<muted>◆ |js} ++ text;
 

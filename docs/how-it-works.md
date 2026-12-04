@@ -11,7 +11,7 @@ The agent calls the selected tools directly, with their own names and parameters
 Each selected tool is presented to the model with one more required parameter, `_intent`: a short sentence explaining why the call is necessary. The extension handles it around pi, without wrapping any tool:
 
 1. Before each request, the declarations sent to the model get the `_intent` parameter. The schemas registered in pi do not change.
-2. When the answer of the model is complete, the extension takes `_intent` out of each tool call and records it for the id of that call. pi then validates and runs the call with the original arguments only.
+2. While the model writes each call, the extension takes `_intent` out of its arguments and records it for the id of that call. pi then validates and runs the call with the original arguments only.
 3. Before a call runs, the extension checks its intent, then the selection and the policies. A call without an intent, with an empty one or with one that is not a string is blocked with a message telling the model how to fix it.
 4. The intents are saved in the session as custom entries. Each request puts them back into the tool calls of the history, so the model sees the calls as it wrote them, after a `/resume`, a `/fork` or a `/tree` too. A call that had no intent never gets one.
 
@@ -19,7 +19,7 @@ An intent is what the model claims, not a proof: it never bypasses the selection
 
 Some tools cannot take the parameter without changing the meaning of their schema: a tool that already has an `_intent` parameter, or whose parameters are not a plain object schema (`$ref`, `anyOf`, `oneOf`, `allOf`, `not`, `if`, `propertyNames`, a `patternProperties` that matches `_intent`, and so on). They keep their schema and run without an intent; the extension reports each of them once per session. `minProperties` and `maxProperties` are raised by one, so they still count the other parameters only.
 
-While the model is still writing a call, pi draws it with its raw arguments, `_intent` included; renderers ignore the extra field.
+Tool rows never show `_intent`, neither while the model writes the call nor after.
 
 ### Display
 

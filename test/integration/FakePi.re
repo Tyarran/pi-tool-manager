@@ -414,8 +414,8 @@ let text = (result: PiTool.result) =>
      )
   |> String.concat("\n");
 
-let respond = (fake, calls) => {
-  let message = finalize(fake, assistantMessage(calls));
+let answer = (fake, message) => {
+  let message = finalize(fake, message);
   let isActive = (tool: tool) => Names.Set.mem(tool.name, fake.active);
   Transcript.toolCalls(message)
   |> List.fold_left(
@@ -440,6 +440,8 @@ let respond = (fake, calls) => {
        Js.Promise.resolve((message, texts));
      });
 };
+
+let respond = (fake, calls) => answer(fake, assistantMessage(calls));
 
 let call = (~id="call", ~intent="Check the behavior", fake, name, args) => {
   let arguments =
@@ -516,4 +518,89 @@ let stream = (fake, calls) => {
     },
     calls,
   );
+};
+
+type streamEvent =
+  | Start(string)
+  | Delta(string, option(string))
+  | End(string, string);
+
+let streamedBlock = ((id, name)) =>
+  Js.Dict.fromList([
+    ("type", Js.Json.string("toolCall")),
+    ("id", Js.Json.string(id)),
+    ("name", Js.Json.string(name)),
+    ("arguments", Js.Json.object_(Js.Dict.empty())),
+  ]);
+
+let streamEvents = (fake, calls, events) => {
+  let blocks = List.map(streamedBlock, calls);
+  let message =
+    Js.Json.object_(
+      Js.Dict.fromList([
+        ("role", Js.Json.string("assistant")),
+        (
+          "content",
+          Js.Json.array(Array.of_list(List.map(Js.Json.object_, blocks))),
+        ),
+        ("provider", Js.Json.string("fake")),
+        ("stopReason", Js.Json.string("toolUse")),
+      ]),
+    );
+  let indexOf = id => {
+    let rec find = (index, calls) =>
+      switch (calls) {
+      | [(callId, _), ..._] when callId == id => index
+      | [_, ...rest] => find(index + 1, rest)
+      | [] => failwith("unknown streamed call " ++ id)
+      };
+    find(0, calls);
+  };
+  let setArguments = (id, json) =>
+    Js.Dict.set(
+      List.nth(blocks, indexOf(id)),
+      "arguments",
+      Js.Json.parseExn(json),
+    );
+  let seen =
+    List.concat_map(
+      event => {
+        let (kind, id) =
+          switch (event) {
+          | Start(id) => ("toolcall_start", id)
+          | Delta(id, arguments) =>
+            Option.iter(setArguments(id), arguments);
+            ("toolcall_delta", id);
+          | End(id, arguments) =>
+            setArguments(id, arguments);
+            ("toolcall_end", id);
+          };
+        emit(
+          fake,
+          "message_update",
+          {
+            Pi.message,
+            assistantMessageEvent: {
+              kind,
+              contentIndex: Some(indexOf(id)),
+            },
+          },
+        );
+        List.map(
+          block =>
+            Js.Json.stringify(Js.Dict.get(block, "arguments") |> Option.get),
+          blocks,
+        );
+      },
+      events,
+    );
+  (message, seen);
+};
+
+let respondStreamed = (fake, calls, events) => {
+  let (message, seen) = streamEvents(fake, calls, events);
+  answer(fake, message)
+  |> Js.Promise.then_(((message, texts)) =>
+       Js.Promise.resolve((message, texts, seen))
+     );
 };

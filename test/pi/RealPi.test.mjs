@@ -54,8 +54,8 @@ const testTools = (received) => (pi) => {
   });
 };
 
-const startSession = async ({ responses, sessionManager, strictIntent = false, intents = true, received = [], uiContext }) => {
-  const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
+const startSession = async ({ responses, sessionManager, strictIntent = false, intents = true, received = [], uiContext, tokensPerSecond }) => {
+  const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }], tokensPerSecond });
   faux.setResponses(responses);
   const settingsManager = SettingsManager.inMemory(settings(strictIntent, intents));
   const resourceLoader = new DefaultResourceLoader({
@@ -261,6 +261,87 @@ test("a resumed session sends the intents of its history again", async () => {
   assert.deepEqual(toolCallArguments(resumed.session.messages), [{ text: "a" }, { text: "b" }, { text: "c" }]);
   assert.deepEqual(seen[0], [{ text: "a", _intent: "Echo a" }, { text: "b", _intent: "Echo b" }, { text: "c" }]);
   resumed.session.dispose();
+});
+
+const persistedIntents = (session) =>
+  session.sessionManager
+    .getEntries()
+    .filter((entry) => entry.type === "custom" && entry.customType === "pi-tool-manager.intents")
+    .flatMap((entry) => entry.data.intents.map((intent) => intent.intent));
+
+const recordStreamedArguments = (session, onUpdate = () => {}) => {
+  const updates = [];
+  session.subscribe((event) => {
+    if (event.type !== "message_update" || event.message.role !== "assistant") return;
+    for (const block of event.message.content) {
+      if (block.type === "toolCall") {
+        updates.push([event.assistantMessageEvent.type, block.id, JSON.stringify(block.arguments)]);
+      }
+    }
+    onUpdate(event);
+  });
+  return updates;
+};
+
+const longIntent = (text) => `${text}, a long intent that streams over many argument deltas`;
+
+test("streamed tool calls never show the intent, and run with it", async () => {
+  const { session, received } = await startSession({
+    strictIntent: true,
+    tokensPerSecond: 1e9,
+    responses: [
+      fauxAssistantMessage(
+        [
+          fauxToolCall("strict_echo", { _intent: longIntent("Echo a"), text: "a" }, { id: "call-a" }),
+          fauxToolCall("strict_echo", { text: "b", _intent: longIntent("Echo b") }, { id: "call-b" }),
+        ],
+        { stopReason: "toolUse" },
+      ),
+      fauxAssistantMessage("done"),
+    ],
+  });
+  const updates = recordStreamedArguments(session);
+  await session.prompt("go");
+
+  assert.ok(updates.some(([type]) => type === "toolcall_delta"));
+  assert.deepEqual(updates.filter(([, , args]) => args.includes("_intent")), []);
+  assert.deepEqual(received, [
+    ["call-a", { text: "a" }],
+    ["call-b", { text: "b" }],
+  ]);
+  assert.deepEqual(persistedIntents(session), [longIntent("Echo a"), longIntent("Echo b")]);
+  assert.deepEqual(toolCallArguments(session.messages), [{ text: "a" }, { text: "b" }]);
+  session.dispose();
+});
+
+test("an aborted stream keeps no intent in the arguments", async () => {
+  const { session, received } = await startSession({
+    tokensPerSecond: 1e9,
+    responses: [
+      fauxAssistantMessage(
+        [fauxToolCall("strict_echo", { text: "a", _intent: longIntent("Echo a") }, { id: "call-a" })],
+        { stopReason: "toolUse" },
+      ),
+    ],
+  });
+  let deltas = 0;
+  const updates = recordStreamedArguments(session, (event) => {
+    if (event.assistantMessageEvent.type === "toolcall_delta" && ++deltas === 3) {
+      session.agent.abort();
+    }
+  });
+  await session.prompt("go");
+
+  assert.equal(deltas, 3);
+  assert.deepEqual(received, []);
+  assert.deepEqual(updates.filter(([, , args]) => args.includes("_intent")), []);
+  for (const args of toolCallArguments(session.messages)) {
+    assert.equal(args._intent, undefined);
+  }
+  for (const intent of persistedIntents(session)) {
+    assert.ok(longIntent("Echo a").startsWith(intent));
+  }
+  session.dispose();
 });
 
 test("strictIntent passes the intent of a call to the calls it makes", async () => {

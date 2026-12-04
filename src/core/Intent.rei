@@ -24,4 +24,14 @@ let read: Js.Json.t => declaration;
 
 let take: Js.Json.t => (declaration, Js.Json.t);
 
+type streamed = {
+  declaration,
+  arguments: Js.Json.t,
+};
+
+let remove: Js.Json.t => declaration;
+
+let settle:
+  (~streamed: option(streamed), Js.Json.t) => (declaration, Js.Json.t);
+
 let restore: (Js.Json.t, string) => Js.Json.t;

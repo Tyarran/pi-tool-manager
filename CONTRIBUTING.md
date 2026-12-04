@@ -43,7 +43,7 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 | `Names` | `Set` and `Map` of names (tools, presets, parameters) |
 | `Glob` | `*` patterns of tool and variable names |
 | `Decode` | JSON decoders that report the path of the faulty value |
-| `Json` | Building JSON values and copying objects with a field replaced, removed or appended |
+| `Json` | Building JSON values, copying objects with a field replaced, removed or appended, and removing a field in place |
 | `Errors` | The message of a JavaScript exception |
 | `Selection` | Tool selection modifiers (`Add`, `Remove`), presets, patterns and their resolution |
 | `Session` | Active preset and adjustments of the current session |
@@ -51,7 +51,7 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 | `Config` | The `pi-tool-manager` settings, decoded once into precise types |
 | `Policy` | `allow` / `ask` / `deny` policies and the permission of a tool |
 | `Audit` | Audit log configuration and the JSON events it records |
-| `Intent` | The `_intent` argument: reading it from arguments, taking it out, putting it back |
+| `Intent` | The `_intent` argument: reading it from arguments, taking it out (as a copy, or in place while it streams), settling the declaration of a finished call, putting it back |
 | `SessionEntry` | The data and time of pi's custom session entries |
 | `IntentEntry` | The session entry that saves the intents declared in an answer |
 | `IntentBlock` | The session entry that shows the intents of an answer in the conversation |
@@ -79,10 +79,10 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 
 | Module | Responsibility |
 |---|---|
-| `State` | The only module-level mutable state: configuration, session, intent ledger, known, streamed and running intents, intent groups, the working message shown, whether the intent history is shown, reported schemas, audit session, log directory |
+| `State` | The only module-level mutable state: configuration, session, intent ledger, known, streamed and running intents, streamed calls, intent groups, the working message shown, whether the intent history is shown, reported schemas, audit session, log directory |
 | `Tools` | The tools registered in pi, read once per event: names, lookup by name, whether a tool takes an intent |
 | `Guard` | Keeps the active tools in sync, and decides each call: intent, selection, `strictIntent`, policies and confirmation |
-| `IntentMiddleware` | Adds `_intent` to the declarations and history sent to the model, takes it out of finished answers, keeps the ledger up to date, and draws the intent block of each call |
+| `IntentMiddleware` | Adds `_intent` to the declarations and history sent to the model, takes it out of the calls while they stream and of finished answers, keeps the ledger up to date, and draws the intent block of each call |
 | `WorkingIntent` | Shows the current intent in pi's working message |
 | `IntentHistoryWidget` | `/tool-intents`: the latest intents in a widget above the editor |
 | `AuditLog` | Writes the audit events |
@@ -169,7 +169,7 @@ Run `npm run fmt` before committing. The CI rejects unformatted code.
 - Every core module has a test file named after it: `test/core/Selection_test.re`, `test/core/CommandToolSpec_test.re` for `CommandTool.Spec`.
 - Tests use the public interface (`.rei`) only.
 - Prefer `testAll` with a table of cases to repeated tests. `testAll` has no promise version: for asynchronous cases, iterate over the table with `List.iter` and `testPromise`.
-- Integration tests in `test/integration/` load the extension with a fake pi written in Reason and check its behavior: registered tools, active tools, blocked calls, confirmations, commands, the audit log, and real command execution. `FakePi` models what the extension relies on: tool exposures, `parentToolCallId`, annotations, `ctx.ui.confirm`, the `context_with_system`, `message_end`, `tool_call`, `tool_execution_end` and `turn_end` events, and session entries. Extend it when the extension starts relying on another behavior of pi.
+- Integration tests in `test/integration/` load the extension with a fake pi written in Reason and check its behavior: registered tools, active tools, blocked calls, confirmations, commands, the audit log, and real command execution. `FakePi` models what the extension relies on: tool exposures, `parentToolCallId`, annotations, `ctx.ui.confirm`, the `context_with_system`, `message_update`, `message_end`, `tool_call`, `tool_execution_end` and `turn_end` events, and session entries. Extend it when the extension starts relying on another behavior of pi.
 - `test/pi/` runs the extension in a real pi session, built with the SDK and a faux provider, with `node --test`. It checks what a fake cannot: the real order of the events, the arguments pi validates and passes to the tools, parallel calls, resumed sessions and nested calls.
 - A bug fix comes with a test that fails without the fix.
 

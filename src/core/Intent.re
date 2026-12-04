@@ -51,6 +51,33 @@ let take = arguments =>
   | None => (Invalid(Missing), arguments)
   };
 
+type streamed = {
+  declaration,
+  arguments: Js.Json.t,
+};
+
+let remove = arguments =>
+  switch (Js.Json.decodeObject(arguments)) {
+  | Some(fields) =>
+    switch (Js.Dict.get(fields, parameter)) {
+    | Some(value) =>
+      Json.remove(fields, parameter);
+      declarationOf(value);
+    | None => Invalid(Missing)
+    }
+  | None => Invalid(Missing)
+  };
+
+let settle = (~streamed, arguments) =>
+  switch (take(arguments), streamed) {
+  | ((Invalid(Missing), _), Some(streamed))
+      when streamed.arguments === arguments => (
+      streamed.declaration,
+      arguments,
+    )
+  | (taken, _) => taken
+  };
+
 let restore = (arguments, text) =>
   switch (Js.Json.decodeObject(arguments)) {
   | Some(fields) when Option.is_none(Js.Dict.get(fields, parameter)) =>

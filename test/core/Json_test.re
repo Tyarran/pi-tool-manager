@@ -35,6 +35,14 @@ describe("Json", () => {
     |> toEqual({|{"a":1,"c":[true]}|})
   );
 
+  test("removes a field in place", () => {
+    let fields = Helpers.fields({|{"a": 1, "b": "x", "c": [true]}|});
+    Json.remove(fields, "b");
+    Json.remove(fields, "z");
+    expect(Js.Json.stringify(Js.Json.object_(fields)))
+    |> toEqual({|{"a":1,"c":[true]}|});
+  });
+
   test("appends a field", () =>
     expect(
       Js.Json.stringify(Json.appended(fields, "d", Js.Json.string("y"))),

@@ -34,6 +34,16 @@ let clearStreamedIntents: unit => unit;
 
 let isStreamed: string => bool;
 
+type streamedCall =
+  | Taken(Intent.streamed)
+  | Kept;
+
+let streamCall: (string, streamedCall) => unit;
+
+let streamedCall: string => option(streamedCall);
+
+let clearStreamedCalls: unit => unit;
+
 let rememberGroup: list(string) => unit;
 
 let joinGroup: string => bool;

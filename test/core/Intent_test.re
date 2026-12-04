@@ -38,6 +38,81 @@ describe("Intent.take", () => {
   });
 });
 
+describe("Intent.remove", () => {
+  testAll(
+    "reads the intent like take, and removes it from the same arguments",
+    declarations,
+    ((arguments, declaration, remaining)) => {
+      let arguments = Helpers.json(arguments);
+      let removed = Intent.remove(arguments);
+      expect((removed, Js.Json.stringify(arguments)))
+      |> toEqual((declaration, remaining));
+    },
+  );
+
+  test("keeps the other arguments in their order", () => {
+    let arguments = Helpers.json({|{"b": 1, "_intent": "x", "a": 2}|});
+    ignore(Intent.remove(arguments));
+    expect(Js.Json.stringify(arguments)) |> toEqual({|{"b":1,"a":2}|});
+  });
+});
+
+describe("Intent.settle", () => {
+  let settle = (~streamed=?, arguments) => {
+    let (declaration, settled) = Intent.settle(~streamed, arguments);
+    (declaration, Js.Json.stringify(settled), settled === arguments);
+  };
+
+  let cleaned = Helpers.json({|{"path": "a"}|});
+
+  test("reads the intent still in the arguments", () =>
+    expect(
+      settle(
+        ~streamed={
+          Intent.declaration: Given("Streamed"),
+          arguments: cleaned,
+        },
+        Helpers.json({|{"path": "a", "_intent": "Final"}|}),
+      ),
+    )
+    |> toEqual((Intent.Given("Final"), {|{"path":"a"}|}, false))
+  );
+
+  testAll(
+    "uses the streamed declaration of the arguments it cleaned",
+    [Intent.Given("Read a"), Invalid(Blank), Invalid(NotAString)],
+    declaration =>
+    expect(
+      settle(
+        ~streamed={
+          Intent.declaration,
+          arguments: cleaned,
+        },
+        cleaned,
+      ),
+    )
+    |> toEqual((declaration, {|{"path":"a"}|}, true))
+  );
+
+  test("ignores the streamed declaration of other arguments", () =>
+    expect(
+      settle(
+        ~streamed={
+          Intent.declaration: Given("Read a"),
+          arguments: cleaned,
+        },
+        Helpers.json({|{"path": "a"}|}),
+      ),
+    )
+    |> toEqual((Intent.Invalid(Missing), {|{"path":"a"}|}, true))
+  );
+
+  test("finds no intent without one streamed", () =>
+    expect(settle(cleaned))
+    |> toEqual((Intent.Invalid(Missing), {|{"path":"a"}|}, true))
+  );
+});
+
 describe("Intent.read", () =>
   testAll(
     "reads the intent like take, without copying the arguments",

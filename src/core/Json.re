@@ -20,6 +20,12 @@ let withField = (fields, key, value) =>
 let without = (fields, key) =>
   object_(List.filter(((name, _)) => name != key, entries(fields)));
 
+[@mel.scope "Reflect"]
+external deleteProperty: (Js.Dict.t(Js.Json.t), string) => bool =
+  "deleteProperty";
+
+let remove = (fields, key) => ignore(deleteProperty(fields, key));
+
 let appended = (fields, key, value) =>
   object_(entries(fields) @ [(key, value)]);
 

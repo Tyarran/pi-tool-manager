@@ -24,6 +24,12 @@ let knownIntents = ref(Names.Map.empty);
 
 let streamedIntents = ref(Names.Map.empty);
 
+type streamedCall =
+  | Taken(Intent.streamed)
+  | Kept;
+
+let streamedCalls = ref(Names.Map.empty);
+
 let intentGroups = ref(IntentGroups.empty);
 
 let runningIntentList = ref([]);
@@ -50,6 +56,7 @@ let startIntents = () => {
   reportedSchemas := Names.Set.empty;
   knownIntents := Names.Map.empty;
   streamedIntents := Names.Map.empty;
+  streamedCalls := Names.Map.empty;
   intentGroups := IntentGroups.empty;
   runningIntentList := [];
   shownWorkingMessage := None;
@@ -97,6 +104,14 @@ let streamIntent = (toolCallId, text) =>
 let clearStreamedIntents = () => streamedIntents := Names.Map.empty;
 
 let isStreamed = toolCallId => Names.Map.mem(toolCallId, streamedIntents^);
+
+let streamCall = (toolCallId, call) =>
+  streamedCalls := Names.Map.add(toolCallId, call, streamedCalls^);
+
+let streamedCall = toolCallId =>
+  Names.Map.find_opt(toolCallId, streamedCalls^);
+
+let clearStreamedCalls = () => streamedCalls := Names.Map.empty;
 
 let rememberGroup = toolCallIds =>
   intentGroups := IntentGroups.remember(intentGroups^, toolCallIds);
