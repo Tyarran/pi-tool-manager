@@ -1,4 +1,14 @@
-type tool = PiTool.definition(Js.Json.t);
+type tool = {
+  name: string,
+  label: string,
+  description: string,
+  parameters: Js.Json.t,
+  exposure: option(string),
+  defaultActive: option(bool),
+  execute: PiTool.execute(Js.Json.t),
+};
+
+external tool: PiTool.definition(Js.Json.t) => tool = "%identity";
 
 type handler;
 
@@ -71,33 +81,31 @@ external toSessionManager: sessionManager => Pi.sessionManager = "%identity";
 
 external toToolContext: toolContext => PiTool.context = "%identity";
 
-external exposureName: PiTool.exposure => string = "%identity";
-
 type eventHandler('event, 'result) = ('event, Pi.context) => 'result;
 
 external asHandler: handler => eventHandler('event, 'result) = "%identity";
 
 let projectDirectory = "/tmp";
 
-let builtin = (~exposure=?, ~parameters=?, name, description) =>
-  PiTool.define(
-    ~name,
-    ~label=name,
-    ~description,
-    ~exposure?,
-    ~parameters=
-      Js.Json.parseExn(
-        Option.value(
-          parameters,
-          ~default=
-            {|{"type": "object", "properties": {"path": {"type": "string"}}}|},
-        ),
+let builtin = (~exposure=?, ~parameters=?, name, description) => {
+  name,
+  label: name,
+  description,
+  exposure,
+  defaultActive: None,
+  parameters:
+    Js.Json.parseExn(
+      Option.value(
+        parameters,
+        ~default=
+          {|{"type": "object", "properties": {"path": {"type": "string"}}}|},
       ),
-    (_id, args, _signal, _onUpdate, _context) =>
+    ),
+  execute: (_id, args, _signal, _onUpdate, _context) =>
     Js.Promise.resolve(
       PiTool.success("ran " ++ name ++ " " ++ Js.Json.stringify(args)),
-    )
-  );
+    ),
+};
 
 let builtins = [
   builtin("read", "Read a file"),
@@ -145,20 +153,18 @@ let register = (fake, tool: tool) => {
   };
 };
 
-let infoWith = (~annotations=?, tool: tool) => {
+let isCallable = (tool: tool) =>
+  switch (tool.exposure) {
+  | Some("model-only" | "hidden") => false
+  | Some(_)
+  | None => true
+  };
+
+let infoOf = (fake, tool: tool) => {
   Pi.name: tool.name,
   parameters: tool.parameters,
-  exposure: Option.map(exposureName, tool.exposure),
-  annotations,
+  annotations: Hashtbl.find_opt(fake.annotations, tool.name),
 };
-
-let isCallable = (tool: tool) => Tools.callable(infoWith(tool));
-
-let infoOf = (fake, tool: tool) =>
-  infoWith(
-    ~annotations=?Hashtbl.find_opt(fake.annotations, tool.name),
-    tool,
-  );
 
 let annotate = (fake, name, annotations) =>
   Hashtbl.replace(fake.annotations, name, annotations);
@@ -437,12 +443,7 @@ let respond = (fake, calls) => {
 
 let call = (~id="call", ~intent="Check the behavior", fake, name, args) => {
   let arguments =
-    switch (Js.Json.decodeObject(Js.Json.parseExn(args))) {
-    | Some(fields) =>
-      Js.Dict.set(fields, Intent.parameter, Js.Json.string(intent));
-      Js.Json.stringify(Js.Json.object_(fields));
-    | None => args
-    };
+    Js.Json.stringify(Intent.restore(Js.Json.parseExn(args), intent));
   respond(fake, [(id, name, arguments)])
   |> Js.Promise.then_(((_, texts)) =>
        Js.Promise.resolve(String.concat("\n", texts))
@@ -457,9 +458,8 @@ external toTheme: theme => PiTui.theme = "%identity";
 
 let theme = toTheme({ fg: (color, text) => "<" ++ color ++ ">" ++ text });
 
-type rendered = {render: int => array(string)};
-
-external rendered: PiTui.component => rendered = "%identity";
+[@mel.send]
+external renderComponent: (PiTui.component, int) => array(string) = "render";
 
 let renderEntries = fake =>
   List.filter_map(
@@ -476,7 +476,7 @@ let renderEntries = fake =>
       |> Option.map(render =>
            Js.Undefined.toOption(render(entry, Js.Json.null, theme))
            |> Option.map(component =>
-                rendered(component).render(80)
+                renderComponent(component, 80)
                 |> Array.to_list
                 |> List.map(String.trim)
                 |> List.filter(line => line != "")
@@ -486,20 +486,6 @@ let renderEntries = fake =>
       |> Option.join,
     fake.entries,
   );
-
-type streamEvent = {
-  [@mel.as "type"]
-  kind: string,
-  contentIndex: int,
-};
-
-type messageUpdate = {
-  message: Js.Json.t,
-  assistantMessageEvent: streamEvent,
-};
-
-[@mel.send]
-external renderComponent: (PiTui.component, int) => array(string) = "render";
 
 let widgetLines = fake =>
   fake.widget
@@ -516,10 +502,10 @@ let stream = (fake, calls) => {
       fake,
       "message_update",
       {
-        message,
+        Pi.message,
         assistantMessageEvent: {
           kind,
-          contentIndex,
+          contentIndex: Some(contentIndex),
         },
       },
     );

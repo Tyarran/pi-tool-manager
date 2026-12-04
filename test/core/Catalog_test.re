@@ -6,15 +6,15 @@ describe("Catalog", () => {
     "explains how to fix the intent of a call",
     [
       (
-        IntentLedger.Missing,
+        IntentLedger.Invalid(Missing),
         {|Tool "edit" requires a non-empty "_intent" argument explaining why this operation is necessary.|},
       ),
       (
-        Blank,
+        Invalid(Blank),
         {|Tool "edit" requires a non-empty "_intent" argument explaining why this operation is necessary. The one given is empty.|},
       ),
       (
-        NotAString,
+        Invalid(NotAString),
         {|Tool "edit" requires a non-empty "_intent" argument explaining why this operation is necessary. "_intent" must be a string.|},
       ),
       (
@@ -47,6 +47,18 @@ describe("Catalog", () => {
     ],
     ((intent, expected)) =>
     expect(Catalog.confirmMessage(~intent, ~arguments=Helpers.json("{}")))
+    |> toEqual(expected)
+  );
+
+  testAll(
+    "shows hours and minutes in local time",
+    [((9., 5.), "09:05"), ((14., 32.), "14:32"), ((0., 0.), "00:00")],
+    (((hours, minutes), expected)) =>
+    expect(
+      Catalog.clock(
+        Js.Date.make(~year=2026., ~month=11., ~date=4., ~hours, ~minutes, ()),
+      ),
+    )
     |> toEqual(expected)
   );
 

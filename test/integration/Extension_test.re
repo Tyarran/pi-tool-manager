@@ -51,9 +51,10 @@ let start = (~settings=Some(settings()), ~tools=[], ()) => {
   fake;
 };
 
-let ask = FakePi.builtin(~exposure=PiTool.modelOnly, "ask", "Ask the user");
+let ask = FakePi.builtin(~exposure="model-only", "ask", "Ask the user");
 
 let script =
+  FakePi.tool @@
   PiTool.define(
     ~name="script",
     ~label="script",
@@ -529,8 +530,8 @@ describe("intent display", () => {
 
   let blocks = fake =>
     fake.FakePi.entries
-    |> List.filter_map(Intent.blockOf)
-    |> List.map((block: Intent.block) => block.firstToolCallId);
+    |> List.filter_map(IntentBlock.fromEntry)
+    |> List.map((block: IntentBlock.t) => block.firstToolCallId);
 
   let answer = [
     ("a", "read", {|{"path": "a", "_intent": "Read a"}|}),
@@ -587,19 +588,19 @@ describe("intent display", () => {
     let fake = start();
     fake.entries = [
       FakePi.customEntry(
-        Intent.blockEntryType,
-        Intent.encodeBlock({ firstToolCallId: "old-1" }),
+        IntentBlock.entryType,
+        IntentBlock.encode({ firstToolCallId: "old-1" }),
       ),
       FakePi.customEntry(
-        Intent.entryType,
-        Intent.encode([
+        IntentEntry.entryType,
+        IntentEntry.encode([
           {
-            Intent.toolCallId: "old-1",
+            IntentEntry.toolCallId: "old-1",
             tool: "read",
             text: "Read the old file",
           },
           {
-            Intent.toolCallId: "old-2",
+            IntentEntry.toolCallId: "old-2",
             tool: "edit",
             text: "Fix it",
           },
@@ -676,7 +677,9 @@ describe("showIntents", () => {
     |> Js.Promise.then_(((_, texts)) =>
          Js.Promise.resolve((
            texts,
-           fake.entries |> List.concat_map(Intent.fromEntry) |> List.length,
+           fake.entries
+           |> List.concat_map(IntentEntry.fromEntry)
+           |> List.length,
          ))
        )
     |> resolvesTo(
@@ -727,7 +730,7 @@ describe("working message", () => {
 });
 
 describe("/tool-intents", () => {
-  let time = IntentHistory.clock(Js.Date.fromString(FakePi.entryTimestamp));
+  let time = Catalog.clock(Js.Date.fromString(FakePi.entryTimestamp));
 
   let historyLine = (tool, text) =>
     {js|<dim>|js} ++ time ++ " <accent>" ++ tool ++ {js|<muted> · |js} ++ text;
@@ -1020,10 +1023,10 @@ describe("intents disabled", () => {
     let fake = startDisabled({|["read"]|});
     fake.entries = [
       FakePi.customEntry(
-        Intent.entryType,
-        Intent.encode([
+        IntentEntry.entryType,
+        IntentEntry.encode([
           {
-            Intent.toolCallId: "old",
+            IntentEntry.toolCallId: "old",
             tool: "read",
             text: "Read the old file",
           },
@@ -1035,7 +1038,7 @@ describe("intents disabled", () => {
     |> toEqual(
          Some([
            {js|<dim>|js}
-           ++ IntentHistory.clock(Js.Date.fromString(FakePi.entryTimestamp))
+           ++ Catalog.clock(Js.Date.fromString(FakePi.entryTimestamp))
            ++ {js| <accent>read<muted> · Read the old file|js},
          ]),
        );

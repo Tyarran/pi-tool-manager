@@ -5,6 +5,14 @@ type t =
   | Aborted
   | Failed(string);
 
+let ofExit = (~stopReason, code, signal) =>
+  switch (stopReason, code, signal) {
+  | (Some(reason), _, _) => reason
+  | (None, Some(code), _) => Exited(code)
+  | (None, None, Some(signal)) => Signaled(signal)
+  | (None, None, None) => Exited(-1)
+  };
+
 let isError = outcome =>
   switch (outcome) {
   | Exited(code) => code != 0

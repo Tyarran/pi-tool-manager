@@ -1,7 +1,7 @@
 let key = "pi-tool-manager.intent-history";
 
 let line = (theme, item: IntentHistory.item) =>
-  PiTui.fg(theme, "dim", IntentHistory.clock(item.time))
+  PiTui.fg(theme, "dim", Catalog.clock(item.time))
   ++ " "
   ++ PiTui.fg(theme, "accent", item.tool)
   ++ PiTui.fg(theme, "muted", {js| · |js} ++ item.text);
@@ -53,10 +53,7 @@ let toggle = (args, context: Pi.context) =>
     | Error(message) => Pi.notify(context.ui, message, `error)
     }
   | (NotConfigured | Invalid(_)) as state =>
-    Option.iter(
-      message => Pi.notify(context.ui, message, `error),
-      State.unavailableReason(state),
-    )
+    Commands.reportUnavailable(context, state)
   };
 
 let registerShortcut = pi =>

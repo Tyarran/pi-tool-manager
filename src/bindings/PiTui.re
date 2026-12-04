@@ -11,6 +11,8 @@ external newText: (string, int, int) => component = "Text";
 
 let line = content => newText(content, 1, 0);
 
+[@mel.send] external setText: (component, string) => unit = "setText";
+
 type live = {
   render: int => array(string),
   invalidate: unit => unit,

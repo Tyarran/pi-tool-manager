@@ -16,7 +16,7 @@ type audit = {
 
 let current = ref(NotConfigured);
 
-let intentLedger = ref(IntentLedger.empty(~sessionId=""));
+let intentLedger = ref(IntentLedger.empty);
 
 let reportedSchemas = ref(Names.Set.empty);
 
@@ -24,13 +24,13 @@ let knownIntents = ref(Names.Map.empty);
 
 let streamedIntents = ref(Names.Map.empty);
 
-let intentGroups = ref(Names.Map.empty);
+let intentGroups = ref(IntentGroups.empty);
 
 let runningIntentList = ref([]);
 
-let historyLimitShown = ref(None);
+let shownWorkingMessage = ref(None);
 
-let openGroup = ref(None);
+let historyLimitShown = ref(None);
 
 let auditState =
   ref({
@@ -45,14 +45,14 @@ let get = () => current^;
 
 let set = state => current := state;
 
-let startIntents = (~sessionId) => {
-  intentLedger := IntentLedger.empty(~sessionId);
+let startIntents = () => {
+  intentLedger := IntentLedger.empty;
   reportedSchemas := Names.Set.empty;
   knownIntents := Names.Map.empty;
   streamedIntents := Names.Map.empty;
-  intentGroups := Names.Map.empty;
-  openGroup := None;
+  intentGroups := IntentGroups.empty;
   runningIntentList := [];
+  shownWorkingMessage := None;
   historyLimitShown := None;
 };
 
@@ -60,15 +60,30 @@ let historyLimit = () => historyLimitShown^;
 
 let setHistoryLimit = limit => historyLimitShown := limit;
 
-let runningIntents = () => runningIntentList^;
+let startRunning = (toolCallId, text) =>
+  runningIntentList := runningIntentList^ @ [(toolCallId, text)];
 
-let updateRunningIntents = change =>
-  runningIntentList := change(runningIntentList^);
+let isRunning = toolCallId => List.mem_assoc(toolCallId, runningIntentList^);
+
+let finishRunning = toolCallId =>
+  runningIntentList := List.remove_assoc(toolCallId, runningIntentList^);
+
+let clearRunning = () => runningIntentList := [];
+
+let latestRunning = () =>
+  switch (List.rev(runningIntentList^)) {
+  | [(_, text), ..._] => Some(text)
+  | [] => None
+  };
+
+let workingMessage = () => shownWorkingMessage^;
+
+let setWorkingMessage = message => shownWorkingMessage := message;
 
 let rememberIntents = declared =>
   knownIntents :=
     List.fold_left(
-      (known, declared: Intent.declared) =>
+      (known, declared: IntentEntry.declared) =>
         Names.Map.add(declared.toolCallId, declared.text, known),
       knownIntents^,
       declared,
@@ -84,30 +99,17 @@ let clearStreamedIntents = () => streamedIntents := Names.Map.empty;
 let isStreamed = toolCallId => Names.Map.mem(toolCallId, streamedIntents^);
 
 let rememberGroup = toolCallIds =>
-  switch (toolCallIds) {
-  | [first, ..._] =>
-    intentGroups := Names.Map.add(first, toolCallIds, intentGroups^)
-  | [] => ()
-  };
+  intentGroups := IntentGroups.remember(intentGroups^, toolCallIds);
 
-let joinGroup = toolCallId =>
-  switch (openGroup^) {
-  | Some(first) =>
-    let members =
-      Option.value(Names.Map.find_opt(first, intentGroups^), ~default=[]);
-    intentGroups :=
-      Names.Map.add(first, members @ [toolCallId], intentGroups^);
-    false;
-  | None =>
-    openGroup := Some(toolCallId);
-    rememberGroup([toolCallId]);
-    true;
-  };
+let joinGroup = toolCallId => {
+  let (opened, groups) = IntentGroups.join(intentGroups^, toolCallId);
+  intentGroups := groups;
+  opened;
+};
 
-let closeGroup = () => openGroup := None;
+let closeGroup = () => intentGroups := IntentGroups.close(intentGroups^);
 
-let group = first =>
-  Option.value(Names.Map.find_opt(first, intentGroups^), ~default=[first]);
+let group = first => IntentGroups.group(intentGroups^, first);
 
 let displayedIntent = toolCallId =>
   switch (knownIntent(toolCallId)) {
@@ -148,20 +150,9 @@ let intentsEnabled = () =>
 
 let showIntents = () =>
   switch (current^) {
-  | Active(config, _) when config.intents => config.showIntents
-  | Active(_)
+  | Active(config, _) => Config.shownIntents(config)
   | NotConfigured
-  | Invalid(_) => {
-      Config.conversation: false,
-      workingMessage: false,
-    }
-  };
-
-let selection = (~known) =>
-  switch (get()) {
-  | Active(config, session) => Session.selection(config, session, ~known)
-  | NotConfigured
-  | Invalid(_) => Names.Set.empty
+  | Invalid(_) => Config.hiddenIntents
   };
 
 let unavailableReason = state =>

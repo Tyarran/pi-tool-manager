@@ -108,3 +108,49 @@ describe("IntentSchema.enrich", () => {
     |> toEqual(Error(expected))
   );
 });
+
+external undefinedJson: Js.Undefined.t(Js.Json.t) => Js.Json.t = "%identity";
+
+describe("IntentSchema.takesIntent", () => {
+  testAll(
+    "refuses fields set to undefined without throwing",
+    ["properties", "required"],
+    key => {
+      let schema =
+        Json.object_([
+          ("type", Js.Json.string("object")),
+          (key, undefinedJson(Js.Undefined.empty)),
+        ]);
+      expect((
+        IntentSchema.enrich(schema),
+        IntentSchema.takesIntent(schema),
+      ))
+      |> toEqual((Error(IntentSchema.Keyword(key)), false));
+    },
+  );
+
+  testAll(
+    "tells whether enrich adds the parameter",
+    [
+      ({|{"type": "object", "properties": {"path": {}}}|}, true),
+      ({|{"type": "object", "required": [null]}|}, false),
+      ({|{"type": "object", "properties": {"_intent": {}}}|}, false),
+      ({|{"type": "string"}|}, false),
+      (
+        {|{"type": "object", "properties": {"_intent": {"type": "string", "minLength": 1, "description": "Briefly explain why this tool call is necessary to achieve the user's current objective."}}, "required": ["_intent"]}|},
+        false,
+      ),
+    ],
+    ((schema, expected)) => {
+      let schema = Helpers.json(schema);
+      expect((
+        IntentSchema.takesIntent(schema),
+        switch (IntentSchema.enrich(schema)) {
+        | Ok(enriched) => enriched !== schema
+        | Error(_) => false
+        },
+      ))
+      |> toEqual((expected, expected));
+    },
+  );
+});

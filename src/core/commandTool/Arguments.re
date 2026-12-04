@@ -36,12 +36,12 @@ let checkEnum = (name, enum, text) =>
   | None => Ok()
   };
 
-let checkPattern = (name, compiled, text) =>
-  switch (compiled) {
-  | Some((pattern, regex)) when !Js.Re.test(~str=text, regex) =>
+let checkPattern = (name, pattern: option(Spec.pattern), text) =>
+  switch (pattern) {
+  | Some({ source, regex }) when !Js.Re.test(~str=text, regex) =>
     Decode.fail(
       name,
-      Printf.sprintf("must match %s, got \"%s\"", pattern, text),
+      Printf.sprintf("must match %s, got \"%s\"", source, text),
     )
   | Some(_)
   | None => Ok()
@@ -51,17 +51,10 @@ let checkDeny = (name, deny, text) =>
   List.exists(denies(text), deny)
     ? Decode.fail(name, Printf.sprintf("does not allow \"%s\"", text)) : Ok();
 
-let checkText = (name, constraints: Spec.text) => {
-  let compiled =
-    Option.map(
-      pattern => (pattern, Spec.patternRegex(pattern)),
-      constraints.pattern,
-    );
-  text => {
-    let* () = checkEnum(name, constraints.enum, text);
-    let* () = checkPattern(name, compiled, text);
-    checkDeny(name, constraints.deny, text);
-  };
+let checkText = (name, constraints: Spec.text, text) => {
+  let* () = checkEnum(name, constraints.enum, text);
+  let* () = checkPattern(name, constraints.pattern, text);
+  checkDeny(name, constraints.deny, text);
 };
 
 let decodeValue = (name, kind: Spec.kind, json) =>

@@ -7,8 +7,6 @@ type t = {
 
 type buffer;
 
-let tail: (~maxLines: int, ~maxBytes: int, string) => t;
-
 let buffer: (~maxBytes: int) => buffer;
 
 let append: (buffer, string) => buffer;

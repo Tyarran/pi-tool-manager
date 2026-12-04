@@ -60,7 +60,7 @@ let reportFailure = (context: Pi.context, error) =>
     );
     Pi.notify(
       context.ui,
-      Catalog.auditFailed(Decode.exceptionMessage(error)),
+      Catalog.auditFailed(Errors.message(error)),
       `warning,
     );
   };

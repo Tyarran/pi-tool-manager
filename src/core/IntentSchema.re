@@ -6,13 +6,13 @@ type unsupported =
 let ( let* ) = Result.bind;
 
 let definition =
-  Js.Json.object_(
-    Js.Dict.fromList([
-      ("type", Js.Json.string("string")),
-      ("minLength", Js.Json.number(1.0)),
-      ("description", Js.Json.string(Intent.description)),
-    ]),
-  );
+  Json.object_([
+    ("type", Js.Json.string("string")),
+    ("minLength", Js.Json.number(1.0)),
+    ("description", Js.Json.string(Intent.description)),
+  ]);
+
+let definitionText = Js.Json.stringify(definition);
 
 let blockingKeywords = [
   "$ref",
@@ -42,12 +42,7 @@ let objectFields = json =>
   };
 
 let checkKeywords = fields =>
-  switch (
-    List.find_opt(
-      keyword => Option.is_some(Js.Dict.get(fields, keyword)),
-      blockingKeywords,
-    )
-  ) {
+  switch (Json.firstPresent(blockingKeywords, fields)) {
   | Some(keyword) => Error(Keyword(keyword))
   | None => Ok()
   };
@@ -63,14 +58,9 @@ let properties = fields =>
   };
 
 let required = fields =>
-  switch (Option.map(Js.Json.decodeArray, Js.Dict.get(fields, "required"))) {
-  | None => Ok([])
-  | Some(Some(items)) =>
-    let names = List.filter_map(Js.Json.decodeString, Array.to_list(items));
-    List.length(names) == Array.length(items)
-      ? Ok(names) : Error(Keyword("required"));
-  | Some(None) => Error(Keyword("required"))
-  };
+  Decode.optionalField(Decode.list(Decode.string), "required", "", fields)
+  |> Result.map(Option.value(~default=[]))
+  |> Result.map_error(_ => Keyword("required"));
 
 let matchesParameter = pattern =>
   switch (Js.Re.fromStringWithFlags(pattern, ~flags="u")) {
@@ -109,13 +99,11 @@ let stateOf = (~properties, ~required) =>
   ) {
   | (None, false) => Absent
   | (Some(property), true)
-      when Js.Json.stringify(property) == Js.Json.stringify(definition) =>
+      when Js.Json.stringify(property) == definitionText =>
     Enriched
   | (Some(_), _)
   | (None, true) => Taken
   };
-
-let stringList = names => Js.Json.stringArray(Array.of_list(names));
 
 let countingParameter = value =>
   switch (Js.Json.decodeNumber(value)) {
@@ -123,12 +111,16 @@ let countingParameter = value =>
   | None => value
   };
 
-let withParameter = (fields, ~properties, ~required) => {
+type extensible = {
+  fields: Js.Dict.t(Js.Json.t),
+  properties: list((string, Js.Json.t)),
+  required: list(string),
+};
+
+let withParameter = ({ fields, properties, required }) => {
   let enrichedProperties =
-    Js.Json.object_(
-      Js.Dict.fromList(properties @ [(Intent.parameter, definition)]),
-    );
-  let enrichedRequired = stringList(required @ [Intent.parameter]);
+    Json.object_(properties @ [(Intent.parameter, definition)]);
+  let enrichedRequired = Json.strings(required @ [Intent.parameter]);
   let entries =
     Array.to_list(Js.Dict.entries(fields))
     |> List.map(((key, value)) =>
@@ -145,19 +137,36 @@ let withParameter = (fields, ~properties, ~required) => {
       ((key, _)) => Option.is_none(Js.Dict.get(fields, key)),
       [("properties", enrichedProperties), ("required", enrichedRequired)],
     );
-  Js.Json.object_(Js.Dict.fromList(entries @ missing));
+  Json.object_(entries @ missing);
 };
 
-let enrich = schema => {
+let extensible = schema => {
   let* fields = objectFields(schema);
   let* () = checkKeywords(fields);
   let* properties = properties(fields);
   let* required = required(fields);
   switch (stateOf(~properties, ~required)) {
-  | Enriched => Ok(schema)
+  | Enriched => Ok(None)
   | Taken => Error(Collision)
   | Absent =>
     let* () = checkPatterns(fields);
-    Ok(withParameter(fields, ~properties, ~required));
+    Ok(
+      Some({
+        fields,
+        properties,
+        required,
+      }),
+    );
   };
 };
+
+let enrich = schema =>
+  extensible(schema)
+  |> Result.map(Option.fold(~none=schema, ~some=withParameter));
+
+let takesIntent = schema =>
+  switch (extensible(schema)) {
+  | Ok(Some(_)) => true
+  | Ok(None)
+  | Error(_) => false
+  };

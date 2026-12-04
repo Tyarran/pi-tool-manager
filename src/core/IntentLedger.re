@@ -1,7 +1,5 @@
 type problem =
-  | Missing
-  | Blank
-  | NotAString
+  | Invalid(Intent.invalid)
   | OtherTool(string)
   | Reused;
 
@@ -19,35 +17,22 @@ type call = {
   state,
 };
 
-type t = {
-  sessionId: string,
-  calls: Names.Map.t(call),
-};
+type t = Names.Map.t(call);
 
-let empty = (~sessionId) => {
-  sessionId,
-  calls: Names.Map.empty,
-};
+let empty = Names.Map.empty;
 
-let sessionId = ledger => ledger.sessionId;
-
-let toolCallIds = ledger => List.map(fst, Names.Map.bindings(ledger.calls));
-
-let record = (ledger, ~toolCallId, ~tool, state) => {
-  ...ledger,
-  calls:
-    Names.Map.add(
-      toolCallId,
-      {
-        tool,
-        state,
-      },
-      ledger.calls,
-    ),
-};
+let record = (ledger, ~toolCallId, ~tool, state) =>
+  Names.Map.add(
+    toolCallId,
+    {
+      tool,
+      state,
+    },
+    ledger,
+  );
 
 let declare = (ledger, ~toolCallId, ~tool, declaration) =>
-  Names.Map.mem(toolCallId, ledger.calls)
+  Names.Map.mem(toolCallId, ledger)
     ? ledger : record(ledger, ~toolCallId, ~tool, Pending(declaration));
 
 let verdictOfDeclaration = (declaration: Intent.declaration) =>
@@ -57,14 +42,12 @@ let verdictOfDeclaration = (declaration: Intent.declaration) =>
       text,
       source: Declared,
     })
-  | Missing => Rejected(Missing)
-  | Blank => Rejected(Blank)
-  | NotAString => Rejected(NotAString)
+  | Invalid(invalid) => Rejected(Invalid(invalid))
   };
 
 let declared = (ledger, ~toolCallId, ~tool) =>
-  switch (Names.Map.find_opt(toolCallId, ledger.calls)) {
-  | None => Rejected(Missing)
+  switch (Names.Map.find_opt(toolCallId, ledger)) {
+  | None => Rejected(Invalid(Missing))
   | Some({ state: Checked(_), _ }) => Rejected(Reused)
   | Some({ tool: declaredFor, _ }) when declaredFor != tool =>
     Rejected(OtherTool(declaredFor))
@@ -73,7 +56,7 @@ let declared = (ledger, ~toolCallId, ~tool) =>
   };
 
 let inherited = (ledger, parentToolCallId) =>
-  switch (Names.Map.find_opt(parentToolCallId, ledger.calls)) {
+  switch (Names.Map.find_opt(parentToolCallId, ledger)) {
   | Some({ state: Checked(Some(intent)), _ }) =>
     Intent({
       text: intent.text,
@@ -102,7 +85,7 @@ let claim = (ledger, ~toolCallId, ~tool, ~parentToolCallId, ~required) => {
     verdictOf(ledger, ~toolCallId, ~tool, ~parentToolCallId, ~required);
   switch (verdict) {
   | Rejected(Reused) => (verdict, ledger)
-  | Rejected(Missing | Blank | NotAString | OtherTool(_))
+  | Rejected(Invalid(_) | OtherTool(_))
   | Intent(_)
   | NoIntent => (
       verdict,
@@ -111,12 +94,6 @@ let claim = (ledger, ~toolCallId, ~tool, ~parentToolCallId, ~required) => {
   };
 };
 
-let finish = (ledger, toolCallId) => {
-  ...ledger,
-  calls: Names.Map.remove(toolCallId, ledger.calls),
-};
+let finish = (ledger, toolCallId) => Names.Map.remove(toolCallId, ledger);
 
-let clear = ledger => {
-  ...ledger,
-  calls: Names.Map.empty,
-};
+let clear = _ledger => empty;

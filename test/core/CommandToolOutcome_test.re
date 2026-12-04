@@ -23,6 +23,24 @@ describe("CommandTool.Outcome", () => {
   );
 
   testAll(
+    "tells how a process ended",
+    [
+      (
+        Some(CommandTool.Outcome.Aborted),
+        Some(1),
+        None,
+        CommandTool.Outcome.Aborted,
+      ),
+      (None, Some(2), Some("SIGTERM"), Exited(2)),
+      (None, None, Some("SIGKILL"), Signaled("SIGKILL")),
+      (None, None, None, Exited(-1)),
+    ],
+    ((stopReason, code, signal, expected)) =>
+    expect(CommandTool.Outcome.ofExit(~stopReason, code, signal))
+    |> toEqual(expected)
+  );
+
+  testAll(
     "fails unless the command exits with 0",
     [
       (CommandTool.Outcome.Exited(0), false),

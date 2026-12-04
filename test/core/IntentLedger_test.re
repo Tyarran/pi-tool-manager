@@ -14,15 +14,23 @@ let inherited = text =>
   });
 
 let ledger = () =>
-  IntentLedger.empty(~sessionId="session-1")
+  IntentLedger.empty
   ->IntentLedger.declare(
       ~toolCallId="a",
       ~tool="read",
       Intent.Given("Read the file"),
     )
   ->IntentLedger.declare(~toolCallId="b", ~tool="edit", Intent.Given("Fix"))
-  ->IntentLedger.declare(~toolCallId="c", ~tool="edit", Intent.Blank)
-  ->IntentLedger.declare(~toolCallId="d", ~tool="edit", Intent.NotAString);
+  ->IntentLedger.declare(
+      ~toolCallId="c",
+      ~tool="edit",
+      Intent.Invalid(Blank),
+    )
+  ->IntentLedger.declare(
+      ~toolCallId="d",
+      ~tool="edit",
+      Intent.Invalid(NotAString),
+    );
 
 let claim = (~parent=?, ~required=true, ledger, id, tool) =>
   IntentLedger.claim(
@@ -39,9 +47,9 @@ describe("IntentLedger.claim", () => {
     [
       ("a", "read", declared("Read the file")),
       ("b", "edit", declared("Fix")),
-      ("c", "edit", Rejected(Blank)),
-      ("d", "edit", Rejected(NotAString)),
-      ("e", "edit", Rejected(Missing)),
+      ("c", "edit", Rejected(Invalid(Blank))),
+      ("d", "edit", Rejected(Invalid(NotAString))),
+      ("e", "edit", Rejected(Invalid(Missing))),
       ("a", "edit", Rejected(OtherTool("read"))),
     ],
     ((id, tool, expected)) =>
@@ -65,7 +73,7 @@ describe("IntentLedger.claim", () => {
         ledger(),
         ~toolCallId="a",
         ~tool="read",
-        Intent.Missing,
+        Intent.Invalid(Missing),
       );
     expect(fst(claim(redeclared, "a", "read")))
     |> toEqual(declared("Read the file"));
@@ -107,21 +115,24 @@ describe("IntentLedger.claim", () => {
 });
 
 describe("IntentLedger lifecycle", () => {
-  test("forgets finished calls", () =>
-    expect(
-      IntentLedger.toolCallIds(
-        IntentLedger.finish(ledger(), "a")->IntentLedger.finish("b"),
-      ),
-    )
-    |> toEqual(["c", "d"])
-  );
+  test("forgets finished calls", () => {
+    let finished = IntentLedger.finish(ledger(), "a");
+    expect((
+      fst(claim(finished, "a", "read")),
+      fst(claim(finished, "b", "edit")),
+    ))
+    |> toEqual((IntentLedger.Rejected(Invalid(Missing)), declared("Fix")));
+  });
 
-  test("clears every call and keeps the session", () => {
+  test("clears every call", () => {
     let cleared = IntentLedger.clear(ledger());
     expect((
-      IntentLedger.toolCallIds(cleared),
-      IntentLedger.sessionId(cleared),
+      fst(claim(cleared, "a", "read")),
+      fst(claim(cleared, "b", "edit")),
     ))
-    |> toEqual(([], "session-1"));
+    |> toEqual((
+         IntentLedger.Rejected(Invalid(Missing)),
+         IntentLedger.Rejected(Invalid(Missing)),
+       ));
   });
 });

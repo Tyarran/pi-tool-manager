@@ -18,20 +18,10 @@ let enrichDeclaration = (context, ~name, parameters) =>
     None;
   };
 
-let declaredIntents = (context: Pi.context) =>
-  Pi.branch(context.sessionManager)
-  |> Array.to_list
-  |> List.concat_map(Intent.fromEntry)
-  |> List.fold_left(
-       (intents, declared: Intent.declared) =>
-         Names.Map.add(declared.toolCallId, declared.text, intents),
-       Names.Map.empty,
-     );
-
-let restoreIntents = (intents, message) =>
+let restoreIntents = message =>
   Transcript.replaceArguments(message, call =>
     Option.bind(
-      Names.Map.find_opt(call.id, intents),
+      State.knownIntent(call.id),
       text => {
         let restored = Intent.restore(call.arguments, text);
         restored === call.arguments ? None : Some(restored);
@@ -39,19 +29,17 @@ let restoreIntents = (intents, message) =>
     )
   );
 
-let projectMessage = (context, intents, message) =>
+let projectMessage = (context, message) =>
   switch (
     Transcript.replaceDeclarations(message, enrichDeclaration(context))
   ) {
   | Some(enriched) => Some(enriched)
-  | None => restoreIntents(intents, message)
+  | None => restoreIntents(message)
   };
 
 let project = (transcript: Pi.transcript, context) =>
   if (isActive()) {
-    let intents = declaredIntents(context);
-    let projected =
-      Array.map(projectMessage(context, intents), transcript.messages);
+    let projected = Array.map(projectMessage(context), transcript.messages);
     Array.exists(Option.is_some, projected)
       ? Js.Undefined.return({
           Pi.messages:
@@ -86,13 +74,11 @@ let declaredOf = ({ call, declaration, _ }) =>
   switch (declaration) {
   | Given(text) =>
     Some({
-      Intent.toolCallId: call.id,
+      IntentEntry.toolCallId: call.id,
       tool: call.name,
       text,
     })
-  | Missing
-  | Blank
-  | NotAString => None
+  | Invalid(_) => None
   };
 
 let persist = (pi, taken) =>
@@ -100,7 +86,7 @@ let persist = (pi, taken) =>
   | [] => ()
   | declared =>
     State.rememberIntents(declared);
-    Pi.appendEntry(pi, Intent.entryType, Intent.encode(declared));
+    Pi.appendEntry(pi, IntentEntry.entryType, IntentEntry.encode(declared));
   };
 
 let takeIntents = (tools, calls) =>
@@ -141,36 +127,39 @@ let strip = (pi, finalized: Pi.finalized, _context) =>
   | [] => Js.Undefined.empty
   };
 
-let claim = (tools, call: Pi.toolCall) => {
-  let (verdict, ledger) =
-    IntentLedger.claim(
-      State.intents(),
-      ~toolCallId=call.toolCallId,
-      ~tool=call.toolName,
-      ~parentToolCallId=call.parentToolCallId,
-      ~required=Tools.takesIntent(tools, call.toolName),
-    );
-  State.updateIntents(_ => ledger);
-  verdict;
-};
+let claim = (tools, call: Pi.toolCall) =>
+  if (isActive()) {
+    let (verdict, ledger) =
+      IntentLedger.claim(
+        State.intents(),
+        ~toolCallId=call.toolCallId,
+        ~tool=call.toolName,
+        ~parentToolCallId=call.parentToolCallId,
+        ~required=Tools.takesIntent(tools, call.toolName),
+      );
+    State.updateIntents(_ => ledger);
+    verdict;
+  } else {
+    IntentLedger.NoIntent;
+  };
 
 let load = (context: Pi.context) =>
   Pi.entries(context.sessionManager)
   |> Array.iter(entry => {
-       let declared = Intent.fromEntry(entry);
+       let declared = IntentEntry.fromEntry(entry);
        State.rememberIntents(declared);
        State.rememberGroup(
          List.map(
-           (declared: Intent.declared) => declared.toolCallId,
+           (declared: IntentEntry.declared) => declared.toolCallId,
            declared,
          ),
        );
      });
 
 let streamedText = (call: Transcript.toolCall) =>
-  switch (Intent.take(call.arguments)) {
-  | (Given(text), _) => Some(text)
-  | (Missing | Blank | NotAString, _) => None
+  switch (Intent.read(call.arguments)) {
+  | Given(text) => Some(text)
+  | Invalid(_) => None
   };
 
 let startStreaming = (pi, call: Transcript.toolCall, text) =>
@@ -179,8 +168,8 @@ let startStreaming = (pi, call: Transcript.toolCall, text) =>
     if (State.showIntents().conversation && State.joinGroup(call.id)) {
       Pi.appendEntry(
         pi,
-        Intent.blockEntryType,
-        Intent.encodeBlock({ firstToolCallId: call.id }),
+        IntentBlock.entryType,
+        IntentBlock.encode({ firstToolCallId: call.id }),
       );
     };
   };
@@ -193,28 +182,32 @@ let streamIntent = (pi, call: Transcript.toolCall) =>
   | None => ()
   };
 
-let follow = (pi, update: Pi.messageUpdate, _context) =>
-  switch (
-    isActive(),
-    update.assistantMessageEvent.kind,
-    Option.bind(update.assistantMessageEvent.contentIndex, index =>
-      Transcript.toolCallAt(update.message, index)
-    ),
-  ) {
-  | (true, "toolcall_delta" | "toolcall_end", Some(call)) =>
-    streamIntent(pi, call)
-  | (true | false, _, _) => ()
+let streamedCall = (update: Pi.messageUpdate) =>
+  switch (update.assistantMessageEvent.kind) {
+  | "toolcall_delta"
+  | "toolcall_end" =>
+    Option.bind(
+      update.assistantMessageEvent.contentIndex,
+      Transcript.toolCallAt(update.message),
+    )
+  | _ => None
   };
 
-let intentLines = (theme, texts) =>
+let follow = (pi, update, _context) =>
+  switch (isActive(), streamedCall(update)) {
+  | (true, Some(call)) => streamIntent(pi, call)
+  | (true | false, _) => ()
+  };
+
+let intentText = (theme, texts) =>
   texts
   |> List.map(text => PiTui.fg(theme, "muted", {js|◆ |js} ++ text))
-  |> String.concat("\n")
-  |> PiTui.line;
+  |> String.concat("\n");
 
 let render = (entry, _options, theme) =>
-  switch (Intent.blockOf(entry)) {
+  switch (IntentBlock.fromEntry(entry)) {
   | Some(block) =>
+    let lines = PiTui.line("");
     Js.Undefined.return(
       PiTui.live(() =>
         switch (
@@ -226,10 +219,12 @@ let render = (entry, _options, theme) =>
         ) {
         | (false, _)
         | (true, []) => None
-        | (true, texts) => Some(intentLines(theme, texts))
+        | (true, texts) =>
+          PiTui.setText(lines, intentText(theme, texts));
+          Some(lines);
         }
       ),
-    )
+    );
   | None => Js.Undefined.empty
   };
 
@@ -239,7 +234,7 @@ let finish = (pi, finalized, context) => {
 };
 
 let register = pi => {
-  Pi.registerEntryRenderer(pi, Intent.blockEntryType, render);
+  Pi.registerEntryRenderer(pi, IntentBlock.entryType, render);
   Pi.onContextWithSystem(pi, project);
   Pi.onMessageUpdate(pi, follow(pi));
   Pi.onMessageEnd(pi, finish(pi));

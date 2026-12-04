@@ -10,7 +10,12 @@ describe("CommandParser", () => {
       ("code docs", Error("Usage: /tool-preset <name>")),
     ],
     ((text, expected)) =>
-    expect(CommandParser.presetName(~available=["code", "docs"], text))
+    expect(
+      CommandParser.presetName(
+        ~available=Helpers.names(["code", "docs"]),
+        text,
+      ),
+    )
     |> toEqual(expected)
   );
 

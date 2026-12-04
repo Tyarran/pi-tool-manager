@@ -6,31 +6,19 @@ type toolCall = {
 
 let ( let* ) = Option.bind;
 
-let stringField = (fields, key) =>
-  Option.bind(Js.Dict.get(fields, key), Js.Json.decodeString);
-
-let withField = (fields, key, value) =>
-  Js.Json.object_(
-    Js.Dict.fromList(
-      List.map(
-        ((name, current)) => (name, name == key ? value : current),
-        Array.to_list(Js.Dict.entries(fields)),
-      ),
-    ),
-  );
-
 let listField = (message, ~role, ~key) => {
   let* fields = Js.Json.decodeObject(message);
-  let* () = stringField(fields, "role") == Some(role) ? Some() : None;
+  let* () = Json.stringField(fields, "role") == Some(role) ? Some() : None;
   let* items = Option.bind(Js.Dict.get(fields, key), Js.Json.decodeArray);
   Some((fields, items));
 };
 
 let toolCallOf = block => {
   let* fields = Js.Json.decodeObject(block);
-  let* () = stringField(fields, "type") == Some("toolCall") ? Some() : None;
-  let* id = stringField(fields, "id");
-  let* name = stringField(fields, "name");
+  let* () =
+    Json.stringField(fields, "type") == Some("toolCall") ? Some() : None;
+  let* id = Json.stringField(fields, "id");
+  let* name = Json.stringField(fields, "name");
   let* arguments = Js.Dict.get(fields, "arguments");
   Some((
     fields,
@@ -63,7 +51,7 @@ let replaceItems = (message, ~role, ~key, replace) => {
   let replacements = Array.map(replace, items);
   Array.exists(Option.is_some, replacements)
     ? Some(
-        withField(
+        Json.withField(
           fields,
           key,
           Js.Json.array(
@@ -86,13 +74,13 @@ let replaceArguments = (message, replace) =>
     block => {
       let* (fields, call) = toolCallOf(block);
       let* arguments = replace(call);
-      Some(withField(fields, "arguments", arguments));
+      Some(Json.withField(fields, "arguments", arguments));
     },
   );
 
 let declarationOf = tool => {
   let* fields = Js.Json.decodeObject(tool);
-  let* name = stringField(fields, "name");
+  let* name = Json.stringField(fields, "name");
   let* parameters = Js.Dict.get(fields, "parameters");
   Some((fields, name, parameters));
 };
@@ -105,7 +93,7 @@ let replaceDeclarations = (message, replace) =>
     tool => {
       let* (fields, name, parameters) = declarationOf(tool);
       let* parameters = replace(~name, parameters);
-      Some(withField(fields, "parameters", parameters));
+      Some(Json.withField(fields, "parameters", parameters));
     },
   );
 

@@ -2,7 +2,9 @@ open Jest;
 open Expect;
 
 let tail = (~maxLines=10, ~maxBytes=100, text) =>
-  CommandTool.Output.tail(~maxLines, ~maxBytes, text);
+  CommandTool.Output.(
+    tailOf(~maxLines, ~maxBytes, append(buffer(~maxBytes), text))
+  );
 
 describe("CommandTool.Output", () => {
   test("keeps a short output", () =>
@@ -93,6 +95,6 @@ describe("CommandTool.Output buffer", () => {
         fill(~maxBytes=30, chunks),
       ),
     )
-    |> toEqual(CommandTool.Output.tail(~maxLines=7, ~maxBytes=30, text));
+    |> toEqual(tail(~maxLines=7, ~maxBytes=30, text));
   });
 });

@@ -43,18 +43,24 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 | `Names` | `Set` and `Map` of names (tools, presets, parameters) |
 | `Glob` | `*` patterns of tool and variable names |
 | `Decode` | JSON decoders that report the path of the faulty value |
+| `Json` | Building JSON values and copying objects with a field replaced, removed or appended |
+| `Errors` | The message of a JavaScript exception |
 | `Selection` | Tool selection modifiers (`Add`, `Remove`), presets, patterns and their resolution |
 | `Session` | Active preset and adjustments of the current session |
 | `CommandParser` | Parsing of the `/tool-preset` and `/tool` arguments |
 | `Config` | The `pi-tool-manager` settings, decoded once into precise types |
 | `Policy` | `allow` / `ask` / `deny` policies and the permission of a tool |
 | `Audit` | Audit log configuration and the JSON events it records |
-| `Intent` | The `_intent` argument: reading it from arguments, putting it back, and its session entries |
+| `Intent` | The `_intent` argument: reading it from arguments, taking it out, putting it back |
+| `SessionEntry` | The data and time of pi's custom session entries |
+| `IntentEntry` | The session entry that saves the intents declared in an answer |
+| `IntentBlock` | The session entry that shows the intents of an answer in the conversation |
+| `IntentGroups` | Which calls of an answer share an intent block |
 | `IntentSchema` | Adds `_intent` to a parameter schema, or says why it cannot without changing the schema's meaning |
 | `IntentLedger` | Intents of the calls of a session, from the model's answer to the end of the call, and their inheritance by nested calls |
 | `Transcript` | Tool calls of assistant messages and tool declarations of system messages, read and replaced as JSON |
 | `IntentHistory` | Latest declared intents of a branch, with their time |
-| `Catalog` | Texts shown to the model and to the user |
+| `Catalog` | Texts shown to the model and to the user, including the time of an intent |
 | `CommandTool.Token` | Literal and placeholder tokens of a command |
 | `CommandTool.ShellTemplate` | Tokenization of shell commands and the placement rules of their placeholders |
 | `CommandTool.Spec` | Definition of a command-line tool, decoded from the configuration |
@@ -67,13 +73,13 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 
 ### Bindings
 
-`Pi`, `PiTool`, `PiTui` and `Node` declare externals and the records they exchange with JavaScript. They contain no logic beyond building the values JavaScript expects, or decoding JavaScript strings into variants (`Pi.exposureOf`).
+`Pi`, `PiTool`, `PiTui` and `Node` declare externals and the records they exchange with JavaScript. They contain no logic beyond building the values JavaScript expects, or sending optional values as `undefined` (`Pi.setWorkingMessage`).
 
 ### Extension
 
 | Module | Responsibility |
 |---|---|
-| `State` | The only module-level mutable state: configuration, session, intent ledger, known, streamed and running intents, whether the intent history is shown, reported schemas, audit session, log directory |
+| `State` | The only module-level mutable state: configuration, session, intent ledger, known, streamed and running intents, intent groups, the working message shown, whether the intent history is shown, reported schemas, audit session, log directory |
 | `Tools` | The tools registered in pi, read once per event: names, lookup by name, whether a tool takes an intent |
 | `Guard` | Keeps the active tools in sync, and decides each call: intent, selection, `strictIntent`, policies and confirmation |
 | `IntentMiddleware` | Adds `_intent` to the declarations and history sent to the model, takes it out of finished answers, keeps the ledger up to date, and draws the intent block of each call |

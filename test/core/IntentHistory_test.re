@@ -5,14 +5,14 @@ let entry = (~timestamp="2026-12-04T10:00:00.000Z", declared) =>
   Js.Json.object_(
     Js.Dict.fromList([
       ("type", Js.Json.string("custom")),
-      ("customType", Js.Json.string(Intent.entryType)),
+      ("customType", Js.Json.string(IntentEntry.entryType)),
       ("timestamp", Js.Json.string(timestamp)),
-      ("data", Intent.encode(declared)),
+      ("data", IntentEntry.encode(declared)),
     ]),
   );
 
 let declared = (tool, text) => {
-  Intent.toolCallId: tool ++ "-" ++ text,
+  IntentEntry.toolCallId: tool ++ "-" ++ text,
   tool,
   text,
 };
@@ -58,18 +58,20 @@ describe("IntentHistory.recent", () => {
   test("returns nothing without intents", () =>
     expect(IntentHistory.recent(~limit=10, [])) |> toEqual([])
   );
-});
 
-describe("IntentHistory.clock", () =>
-  testAll(
-    "shows hours and minutes in local time",
-    [((9., 5.), "09:05"), ((14., 32.), "14:32"), ((0., 0.), "00:00")],
-    (((hours, minutes), expected)) =>
+  test("skips the intents of an entry without a time", () =>
     expect(
-      IntentHistory.clock(
-        Js.Date.make(~year=2026., ~month=11., ~date=4., ~hours, ~minutes, ()),
+      IntentHistory.recent(
+        ~limit=10,
+        [
+          Json.object_([
+            ("type", Js.Json.string("custom")),
+            ("customType", Js.Json.string(IntentEntry.entryType)),
+            ("data", IntentEntry.encode([declared("read", "a")])),
+          ]),
+        ],
       ),
     )
-    |> toEqual(expected)
-  )
-);
+    |> toEqual([])
+  );
+});

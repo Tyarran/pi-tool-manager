@@ -15,6 +15,17 @@ describe("Glob.matches", () =>
       ("*", "", true),
       ("a*b*c", "aXXbYYc", true),
       ("a*b*c", "aXXcYYb", false),
+      ("*", "anything", true),
+      ("**", "", true),
+      ("a*", "a", true),
+      ("*a", "ba", true),
+      ("*a", "ab", false),
+      ("a**b", "axxb", true),
+      ("", "", true),
+      ("", "a", false),
+      ("a", "", false),
+      ("*ab", "aab", true),
+      ("a*a*a*a*a*a*a*a*a*a*b", String.make(60, 'a'), false),
     ],
     ((pattern, text, expected)) =>
     expect(Glob.matches(pattern, text)) |> toEqual(expected)

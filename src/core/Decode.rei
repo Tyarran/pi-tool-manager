@@ -6,8 +6,6 @@ let checkKnown:
   (~known: Names.Set.t, ~what: string, string, list(string)) =>
   result(unit, string);
 
-let exceptionMessage: exn => string;
-
 let string: t(string);
 
 let bool: t(bool);

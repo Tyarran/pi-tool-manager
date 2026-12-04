@@ -116,27 +116,6 @@ let resolve = (~known, ~base, preset) =>
     preset.modifiers,
   );
 
-let covers = (entries, name) =>
-  Names.Set.exists(entry => Glob.matches(entry, name), entries);
-
-let includes = (~base, modifiers, name) =>
-  List.fold_left(
-    (included, modifier) =>
-      switch (modifier) {
-      | Add(entry) => included || Glob.matches(entry, name)
-      | Remove(entry) => included && !Glob.matches(entry, name)
-      },
-    base,
-    modifiers,
-  );
-
-let selects = (~base, preset, name) =>
-  includes(
-    ~base=covers(Option.value(preset.replacement, ~default=base), name),
-    preset.modifiers,
-    name,
-  );
-
 let plainNames = Names.Set.filter(name => !Glob.isPattern(name));
 
 let referencedNames = preset =>

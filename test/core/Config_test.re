@@ -3,6 +3,9 @@ open Expect;
 
 let decode = text => Config.decode(Some(Helpers.json(text)));
 
+let decodeField = (read, text) =>
+  decode(text) |> Result.map(Option.map(read));
+
 describe("Config.decode", () => {
   test("decodes a full configuration", () => {
     let config =
@@ -21,7 +24,7 @@ describe("Config.decode", () => {
            | Some(config: Config.t) => (
                Names.Set.elements(config.baseTools),
                config.defaultPreset,
-               Config.presetNames(config),
+               Names.Set.elements(Names.keys(config.presets)),
                List.map(
                  (tool: CommandTool.Spec.t) => tool.name,
                  config.tools,
@@ -48,9 +51,9 @@ describe("Config.decode", () => {
   testAll(
     "decodes how many intents the history shows",
     [
-      ({|{"baseTools": []}|}, Ok(10)),
-      ({|{"baseTools": [], "intentHistory": {}}|}, Ok(10)),
-      ({|{"baseTools": [], "intentHistory": {"limit": 25}}|}, Ok(25)),
+      ({|{"baseTools": []}|}, Ok(Some(10))),
+      ({|{"baseTools": [], "intentHistory": {}}|}, Ok(Some(10))),
+      ({|{"baseTools": [], "intentHistory": {"limit": 25}}|}, Ok(Some(25))),
       (
         {|{"baseTools": [], "intentHistory": {"limit": 0}}|},
         Error(
@@ -64,13 +67,7 @@ describe("Config.decode", () => {
     ],
     ((text, expected)) =>
     expect(
-      decode(text)
-      |> Result.map(config =>
-           switch (config) {
-           | Some(config: Config.t) => config.intentHistory.limit
-           | None => 0
-           }
-         ),
+      decodeField((config: Config.t) => config.intentHistory.limit, text),
     )
     |> toEqual(expected)
   );
@@ -78,12 +75,15 @@ describe("Config.decode", () => {
   testAll(
     "decodes the shortcut of the intent history",
     [
-      ({|{"baseTools": []}|}, Ok(Some("alt+i"))),
+      ({|{"baseTools": []}|}, Ok(Some(Some("alt+i")))),
       (
         {|{"baseTools": [], "intentHistory": {"shortcut": "ctrl+shift+i"}}|},
-        Ok(Some("ctrl+shift+i")),
+        Ok(Some(Some("ctrl+shift+i"))),
       ),
-      ({|{"baseTools": [], "intentHistory": {"shortcut": " "}}|}, Ok(None)),
+      (
+        {|{"baseTools": [], "intentHistory": {"shortcut": " "}}|},
+        Ok(Some(None)),
+      ),
       (
         {|{"baseTools": [], "intentHistory": {"shortcut": false}}|},
         Error("pi-tool-manager.intentHistory.shortcut must be a string"),
@@ -91,13 +91,7 @@ describe("Config.decode", () => {
     ],
     ((text, expected)) =>
     expect(
-      decode(text)
-      |> Result.map(config =>
-           switch (config) {
-           | Some(config: Config.t) => config.intentHistory.shortcut
-           | None => None
-           }
-         ),
+      decodeField((config: Config.t) => config.intentHistory.shortcut, text),
     )
     |> toEqual(expected)
   );
@@ -105,39 +99,31 @@ describe("Config.decode", () => {
   testAll(
     "decodes whether intents are enabled",
     [
-      ({|{"baseTools": []}|}, Ok(true)),
-      ({|{"baseTools": [], "intents": false}|}, Ok(false)),
-      ({|{"baseTools": [], "intents": true}|}, Ok(true)),
+      ({|{"baseTools": []}|}, Ok(Some(true))),
+      ({|{"baseTools": [], "intents": false}|}, Ok(Some(false))),
+      ({|{"baseTools": [], "intents": true}|}, Ok(Some(true))),
       (
         {|{"baseTools": [], "intents": "no"}|},
         Error("pi-tool-manager.intents must be a boolean"),
       ),
     ],
     ((text, expected)) =>
-    expect(
-      decode(text)
-      |> Result.map(config =>
-           switch (config) {
-           | Some(config: Config.t) => config.intents
-           | None => false
-           }
-         ),
-    )
+    expect(decodeField((config: Config.t) => config.intents, text))
     |> toEqual(expected)
   );
 
   testAll(
     "decodes which intents to show",
     [
-      ({|{"baseTools": []}|}, Ok((true, true))),
-      ({|{"baseTools": [], "showIntents": {}}|}, Ok((true, true))),
+      ({|{"baseTools": []}|}, Ok(Some((true, true)))),
+      ({|{"baseTools": [], "showIntents": {}}|}, Ok(Some((true, true)))),
       (
         {|{"baseTools": [], "showIntents": {"conversation": false}}|},
-        Ok((false, true)),
+        Ok(Some((false, true))),
       ),
       (
         {|{"baseTools": [], "showIntents": {"workingMessage": false}}|},
-        Ok((true, false)),
+        Ok(Some((true, false))),
       ),
       (
         {|{"baseTools": [], "showIntents": false}|},
@@ -150,16 +136,37 @@ describe("Config.decode", () => {
     ],
     ((text, expected)) =>
     expect(
-      decode(text)
-      |> Result.map(config =>
-           switch (config) {
-           | Some(config: Config.t) => (
-               config.showIntents.conversation,
-               config.showIntents.workingMessage,
-             )
-           | None => (false, false)
-           }
-         ),
+      decodeField(
+        (config: Config.t) =>
+          (
+            config.showIntents.conversation,
+            config.showIntents.workingMessage,
+          ),
+        text,
+      ),
+    )
+    |> toEqual(expected)
+  );
+
+  testAll(
+    "shows no intent when intents are turned off",
+    [
+      ({|{"baseTools": []}|}, Ok(Some((true, true)))),
+      (
+        {|{"baseTools": [], "showIntents": {"conversation": false}}|},
+        Ok(Some((false, true))),
+      ),
+      ({|{"baseTools": [], "intents": false}|}, Ok(Some((false, false)))),
+    ],
+    ((text, expected)) =>
+    expect(
+      decodeField(
+        config => {
+          let shown = Config.shownIntents(config);
+          (shown.conversation, shown.workingMessage);
+        },
+        text,
+      ),
     )
     |> toEqual(expected)
   );

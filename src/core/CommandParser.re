@@ -10,7 +10,7 @@ let presetName = (~available, text) =>
     Error(
       Printf.sprintf(
         "Usage: /tool-preset <name> (available: %s)",
-        String.concat(", ", available),
+        Names.join(available),
       ),
     )
   | [_, _, ..._] => Error("Usage: /tool-preset <name>")

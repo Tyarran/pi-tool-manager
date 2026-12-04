@@ -7,9 +7,9 @@ let intentArgument = name =>
 
 let intentProblem = (name, problem: IntentLedger.problem) =>
   switch (problem) {
-  | Missing => intentArgument(name)
-  | Blank => intentArgument(name) ++ " The one given is empty."
-  | NotAString =>
+  | Invalid(Missing) => intentArgument(name)
+  | Invalid(Blank) => intentArgument(name) ++ " The one given is empty."
+  | Invalid(NotAString) =>
     intentArgument(name)
     ++ Printf.sprintf(" \"%s\" must be a string.", Intent.parameter)
   | OtherTool(declaredFor) =>
@@ -99,6 +99,15 @@ let auditFailed = message =>
 let notConfigured = Config.key ++ " is not configured";
 
 let noIntents = "No intents in this session yet";
+
+let emptyCommand = "empty command";
+
+let twoDigits = value => Printf.sprintf("%02d", int_of_float(value));
+
+let clock = time =>
+  twoDigits(Js.Date.getHours(time))
+  ++ ":"
+  ++ twoDigits(Js.Date.getMinutes(time));
 
 let invalidConfiguration = message =>
   Printf.sprintf(

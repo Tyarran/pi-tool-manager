@@ -1,18 +1,14 @@
-let object_ = fields => Js.Json.object_(Js.Dict.fromList(fields));
-
 let typed = name => ("type", Js.Json.string(name));
 
 let textSchema = (text: Spec.text) =>
   List.concat([
     [typed("string")],
     switch (text.enum) {
-    | Some(values) => [
-        ("enum", Js.Json.stringArray(Array.of_list(values))),
-      ]
+    | Some(values) => [("enum", Json.strings(values))]
     | None => []
     },
     switch (text.pattern) {
-    | Some(pattern) => [("pattern", Js.Json.string(pattern))]
+    | Some(pattern) => [("pattern", Js.Json.string(pattern.source))]
     | None => []
     },
   ]);
@@ -20,7 +16,10 @@ let textSchema = (text: Spec.text) =>
 let kindSchema = (kind: Spec.kind) =>
   switch (kind) {
   | String(text) => textSchema(text)
-  | Array(text) => [typed("array"), ("items", object_(textSchema(text)))]
+  | Array(text) => [
+      typed("array"),
+      ("items", Json.object_(textSchema(text))),
+    ]
   | Integer => [typed("integer")]
   | Number => [typed("number")]
   | Boolean => [typed("boolean")]
@@ -69,7 +68,7 @@ let description = (param: Spec.param) =>
   |> String.concat(" ");
 
 let paramSchema = (param: Spec.param) =>
-  object_(
+  Json.object_(
     switch (description(param)) {
     | "" => kindSchema(param.kind)
     | text =>
@@ -86,11 +85,11 @@ let isRequired = (param: Spec.param) =>
 
 let make = (spec: Spec.t) => {
   let parameters = Names.Map.bindings(spec.parameters);
-  object_([
+  Json.object_([
     typed("object"),
     (
       "properties",
-      object_(
+      Json.object_(
         List.map(
           ((name, param)) => (name, paramSchema(param)),
           parameters,
@@ -102,8 +101,7 @@ let make = (spec: Spec.t) => {
       parameters
       |> List.filter(((_, param)) => isRequired(param))
       |> List.map(fst)
-      |> Array.of_list
-      |> Js.Json.stringArray,
+      |> Json.strings,
     ),
     ("additionalProperties", Js.Json.boolean(false)),
   ]);

@@ -26,7 +26,6 @@ type annotations = {
 type toolInfo = {
   name: string,
   parameters: Js.Json.t,
-  exposure: option(string),
   annotations: option(annotations),
 };
 
@@ -67,19 +66,10 @@ type messageUpdate = {
   assistantMessageEvent: streamEvent,
 };
 
-type exposure =
-  | Direct
-  | ModelOnly
-  | Codemode
-  | Deferred
-  | Hidden;
-
 type block = {
   block: bool,
   reason: string,
 };
-
-let exposureOf: toolInfo => option(exposure);
 
 let sessionId: sessionManager => string;
 

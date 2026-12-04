@@ -55,9 +55,6 @@ let newlines = text => {
   count(0, 0);
 };
 
-let tail = (~maxLines, ~maxBytes, text) =>
-  keepTail(~maxLines, ~maxBytes, ~totalLines=newlines(text) + 1, text);
-
 type buffer = {
   window: string,
   newlines: int,

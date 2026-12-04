@@ -26,7 +26,6 @@ type annotations = {
 type toolInfo = {
   name: string,
   parameters: Js.Json.t,
-  exposure: option(string),
   annotations: option(annotations),
 };
 
@@ -67,28 +66,10 @@ type messageUpdate = {
   assistantMessageEvent: streamEvent,
 };
 
-type exposure =
-  | Direct
-  | ModelOnly
-  | Codemode
-  | Deferred
-  | Hidden;
-
 type block = {
   block: bool,
   reason: string,
 };
-
-let exposureOf = (tool: toolInfo) =>
-  switch (tool.exposure) {
-  | Some("direct") => Some(Direct)
-  | Some("model-only") => Some(ModelOnly)
-  | Some("codemode") => Some(Codemode)
-  | Some("deferred") => Some(Deferred)
-  | Some("hidden") => Some(Hidden)
-  | Some(_)
-  | None => None
-  };
 
 [@mel.send] external sessionId: sessionManager => string = "getSessionId";
 

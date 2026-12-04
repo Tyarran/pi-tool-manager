@@ -81,8 +81,6 @@ let intentFields = (intent: option(Intent.t)) => [
   ),
 ];
 
-let object_ = fields => Js.Json.object_(Js.Dict.fromList(fields));
-
 let outcomeFields = outcome =>
   switch (outcome) {
   | Finished({ durationMs, isError }) => [
@@ -93,7 +91,7 @@ let outcomeFields = outcome =>
   };
 
 let callEvent = (config: config, ~timestamp, ~sessionId, call: call, outcome) =>
-  object_(
+  Json.object_(
     [
       ("timestamp", text(timestamp)),
       ("sessionId", text(sessionId)),
@@ -113,16 +111,14 @@ let callEvent = (config: config, ~timestamp, ~sessionId, call: call, outcome) =>
   );
 
 let selectionEvent = (~timestamp, ~sessionId, ~preset, ~adjustments, tools) =>
-  object_([
+  Json.object_([
     ("timestamp", text(timestamp)),
     ("sessionId", text(sessionId)),
     ("type", text("selection")),
     ("preset", optionalText(preset)),
     (
       "adjustments",
-      Js.Json.stringArray(
-        Array.of_list(List.map(Selection.modifierText, adjustments)),
-      ),
+      Json.strings(List.map(Selection.modifierText, adjustments)),
     ),
-    ("tools", Js.Json.stringArray(Array.of_list(tools))),
+    ("tools", Json.strings(tools)),
   ]);

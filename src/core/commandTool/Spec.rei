@@ -1,6 +1,11 @@
+type pattern = {
+  source: string,
+  regex: Js.Re.t,
+};
+
 type text = {
   enum: option(list(string)),
-  pattern: option(string),
+  pattern: option(pattern),
   deny: list(string),
 };
 
@@ -56,7 +61,5 @@ let defaultEnvironment: environment;
 let decodeEnvironment:
   (~defaults: environment, string, Js.Dict.t(Js.Json.t)) =>
   result(environment, string);
-
-let patternRegex: string => Js.Re.t;
 
 let decode: (~environment: environment, string) => Decode.t(t);

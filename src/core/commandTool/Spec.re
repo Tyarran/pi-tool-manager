@@ -1,6 +1,11 @@
+type pattern = {
+  source: string,
+  regex: Js.Re.t,
+};
+
 type text = {
   enum: option(list(string)),
-  pattern: option(string),
+  pattern: option(pattern),
   deny: list(string),
 };
 
@@ -67,16 +72,18 @@ let ( let* ) = Result.bind;
 
 let strings = Decode.list(Decode.string);
 
-let patternRegex = pattern => Js.Re.fromStringWithFlags(pattern, ~flags="u");
-
 let decodePattern = (path, json) => {
-  let* pattern = Decode.string(path, json);
-  switch (patternRegex(pattern)) {
-  | _ => Ok(pattern)
+  let* source = Decode.string(path, json);
+  switch (Js.Re.fromStringWithFlags(source, ~flags="u")) {
+  | regex =>
+    Ok({
+      source,
+      regex,
+    })
   | exception error =>
     Decode.fail(
       path,
-      "must be a valid regular expression: " ++ Decode.exceptionMessage(error),
+      "must be a valid regular expression: " ++ Errors.message(error),
     )
   };
 };
@@ -100,12 +107,7 @@ let decodeText = (path, fields) => {
 let textConstraints = ["enum", "pattern", "deny"];
 
 let withoutTextConstraints = (kind, path, fields) =>
-  switch (
-    List.find_opt(
-      key => Option.is_some(Js.Dict.get(fields, key)),
-      textConstraints,
-    )
-  ) {
+  switch (Json.firstPresent(textConstraints, fields)) {
   | Some(key) =>
     Decode.fail(
       path ++ "." ++ key,

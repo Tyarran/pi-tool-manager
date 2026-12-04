@@ -3,6 +3,10 @@ class Text {
     this.text = text;
   }
 
+  setText(text) {
+    this.text = text;
+  }
+
   render() {
     return this.text.split("\n");
   }

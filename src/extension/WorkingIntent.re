@@ -1,50 +1,40 @@
 let isActive = () => State.showIntents().workingMessage;
 
-let show = (context: Pi.context, message) =>
+let show = (context: Pi.context, message) => {
+  State.setWorkingMessage(message);
   Pi.setWorkingMessage(context.ui, message);
+};
 
-let latest = intents =>
-  switch (List.rev(intents)) {
-  | [(_, text), ..._] => Some(text)
-  | [] => None
-  };
+let showRunning = context => show(context, State.latestRunning());
 
-let showRunning = context => show(context, latest(State.runningIntents()));
-
-let follow = (update: Pi.messageUpdate, context) =>
-  switch (
-    isActive(),
-    update.assistantMessageEvent.kind,
-    Option.bind(update.assistantMessageEvent.contentIndex, index =>
-      Transcript.toolCallAt(update.message, index)
-    ),
-  ) {
-  | (true, "toolcall_delta" | "toolcall_end", Some(call)) =>
-    Option.iter(
-      text => show(context, Some(text)),
-      State.displayedIntent(call.id),
-    )
-  | (true | false, _, _) => ()
+let follow = (update, context) =>
+  switch (isActive(), IntentMiddleware.streamedCall(update)) {
+  | (true, Some(call)) =>
+    switch (State.displayedIntent(call.id)) {
+    | Some(text) when State.workingMessage() != Some(text) =>
+      show(context, Some(text))
+    | Some(_)
+    | None => ()
+    }
+  | (true | false, _) => ()
   };
 
 let start = (started: Pi.toolExecutionStart, context) =>
   switch (started.parentToolCallId, State.knownIntent(started.toolCallId)) {
   | (None, Some(text)) when isActive() =>
-    State.updateRunningIntents(running =>
-      running @ [(started.toolCallId, text)]
-    );
+    State.startRunning(started.toolCallId, text);
     showRunning(context);
   | (None | Some(_), _) => ()
   };
 
 let finish = (ended: Pi.toolExecutionEnd, context) =>
-  if (List.mem_assoc(ended.toolCallId, State.runningIntents())) {
-    State.updateRunningIntents(List.remove_assoc(ended.toolCallId));
+  if (State.isRunning(ended.toolCallId)) {
+    State.finishRunning(ended.toolCallId);
     showRunning(context);
   };
 
 let reset = (_event, context) => {
-  State.updateRunningIntents(_ => []);
+  State.clearRunning();
   if (isActive()) {
     show(context, None);
   };

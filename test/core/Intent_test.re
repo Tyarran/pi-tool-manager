@@ -6,22 +6,25 @@ let take = text => {
   (declaration, Js.Json.stringify(arguments));
 };
 
+let declarations = [
+  (
+    {|{"path": "a", "_intent": " Read the file "}|},
+    Intent.Given("Read the file"),
+    {|{"path":"a"}|},
+  ),
+  ({|{"path": "a"}|}, Invalid(Missing), {|{"path":"a"}|}),
+  ({|{"_intent": "  ", "path": "a"}|}, Invalid(Blank), {|{"path":"a"}|}),
+  ({|{"_intent": 3, "path": "a"}|}, Invalid(NotAString), {|{"path":"a"}|}),
+  ({|{"_intent": null}|}, Invalid(NotAString), "{}"),
+  ({|"text"|}, Invalid(Missing), {|"text"|}),
+];
+
 describe("Intent.take", () => {
   testAll(
     "reads the intent and removes it from the arguments",
-    [
-      (
-        {|{"path": "a", "_intent": " Read the file "}|},
-        (Intent.Given("Read the file"), {|{"path":"a"}|}),
-      ),
-      ({|{"path": "a"}|}, (Missing, {|{"path":"a"}|})),
-      ({|{"_intent": "  ", "path": "a"}|}, (Blank, {|{"path":"a"}|})),
-      ({|{"_intent": 3, "path": "a"}|}, (NotAString, {|{"path":"a"}|})),
-      ({|{"_intent": null}|}, (NotAString, "{}")),
-      ({|"text"|}, (Missing, {|"text"|})),
-    ],
-    ((arguments, expected)) =>
-    expect(take(arguments)) |> toEqual(expected)
+    declarations,
+    ((arguments, declaration, remaining)) =>
+    expect(take(arguments)) |> toEqual((declaration, remaining))
   );
 
   test("keeps the other arguments in their order", () =>
@@ -35,7 +38,16 @@ describe("Intent.take", () => {
   });
 });
 
-describe("Intent.restore", () => {
+describe("Intent.read", () =>
+  testAll(
+    "reads the intent like take, without copying the arguments",
+    declarations,
+    ((arguments, declaration, _)) =>
+    expect(Intent.read(Helpers.json(arguments))) |> toEqual(declaration)
+  )
+);
+
+describe("Intent.restore", () =>
   testAll(
     "puts the intent back at the end of the arguments",
     [
@@ -49,39 +61,4 @@ describe("Intent.restore", () => {
     )
     |> toEqual(expected)
   )
-});
-
-describe("Intent entries", () => {
-  let declared = [
-    {
-      Intent.toolCallId: "call-1",
-      tool: "read",
-      text: "Read the file",
-    },
-  ];
-
-  let entry = (~customType=Intent.entryType, data) =>
-    Js.Json.object_(
-      Js.Dict.fromList([
-        ("type", Js.Json.string("custom")),
-        ("customType", Js.Json.string(customType)),
-        ("data", data),
-      ]),
-    );
-
-  test("reads back the intents it encodes", () =>
-    expect(Intent.fromEntry(entry(Intent.encode(declared))))
-    |> toEqual(declared)
-  );
-
-  testAll(
-    "ignores other entries",
-    [
-      entry(~customType="other", Intent.encode(declared)),
-      entry(Helpers.json({|{"intents": [{"toolCallId": 1}]}|})),
-      Helpers.json({|{"type": "message", "message": {}}|}),
-    ],
-    entry =>
-    expect(Intent.fromEntry(entry)) |> toEqual([])
-  );
-});
+);

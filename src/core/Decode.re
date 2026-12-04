@@ -11,10 +11,6 @@ let checkKnown = (~known, ~what, path, names) =>
   | None => Ok()
   };
 
-let exceptionMessage = error =>
-  Option.bind(Js.Exn.asJsExn(error), Js.Exn.message)
-  |> Option.value(~default="unknown error");
-
 let string = (path, json) =>
   switch (Js.Json.classify(json)) {
   | JSONString(value) => Ok(value)

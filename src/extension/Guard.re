@@ -1,10 +1,5 @@
-let apply = (pi, config, session, ~known) =>
-  Pi.setActiveTools(
-    pi,
-    Array.of_list(
-      Names.Set.elements(Session.selection(config, session, ~known)),
-    ),
-  );
+let apply = (pi, tools) =>
+  Pi.setActiveTools(pi, Array.of_list(Names.Set.elements(tools)));
 
 let activeTools = pi =>
   Names.Set.of_list(Array.to_list(Pi.activeTools(pi)));
@@ -14,7 +9,7 @@ let sync = pi =>
   | Active(config, session) =>
     let known = Tools.names(Tools.all(pi));
     if (Session.needsSync(config, session, ~known, ~active=activeTools(pi))) {
-      apply(pi, config, session, ~known);
+      apply(pi, Session.selection(config, session, ~known));
     };
   | NotConfigured
   | Invalid(_) => ()
@@ -115,9 +110,7 @@ let check = (pi, call, context) =>
   switch (State.get()) {
   | Active(config, session) =>
     let tools = Tools.all(pi);
-    let verdict =
-      config.intents
-        ? IntentMiddleware.claim(tools, call) : IntentLedger.NoIntent;
+    let verdict = IntentMiddleware.claim(tools, call);
     let intent = IntentLedger.intentOf(verdict);
     (
       switch (decide(config, session, tools, call, verdict)) {

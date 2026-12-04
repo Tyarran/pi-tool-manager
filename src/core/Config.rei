@@ -25,4 +25,6 @@ let key: string;
 
 let decode: option(Js.Json.t) => result(option(t), string);
 
-let presetNames: t => list(string);
+let hiddenIntents: showIntents;
+
+let shownIntents: t => showIntents;

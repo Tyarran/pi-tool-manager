@@ -75,10 +75,9 @@ let display = capture => {
 };
 
 let resultOf = (~stdout, ~stderr, outcome) => {
-  PiTool.content: [|
-    PiTool.text(CommandTool.Outcome.format(~stdout, ~stderr, outcome)),
-  |],
-  isError: CommandTool.Outcome.isError(outcome),
+  let text = CommandTool.Outcome.format(~stdout, ~stderr, outcome);
+  CommandTool.Outcome.isError(outcome)
+    ? PiTool.failure(text) : PiTool.success(text);
 };
 
 let collect = (stream, capture) => {
@@ -93,14 +92,6 @@ let killGroup = (child, signalName) =>
     | _ => ()
     }
   | None => ()
-  };
-
-let exitOutcome = (~stopReason, code, signalName): CommandTool.Outcome.t =>
-  switch (stopReason, Js.Null.toOption(code), Js.Null.toOption(signalName)) {
-  | (Some(reason), _, _) => reason
-  | (None, Some(code), _) => Exited(code)
-  | (None, None, Some(signalName)) => Signaled(signalName)
-  | (None, None, None) => Exited(-1)
   };
 
 let supervise = (command, ~program, ~args, ~signal, ~killGraceMs, ~resolve) => {
@@ -147,13 +138,15 @@ let supervise = (command, ~program, ~args, ~signal, ~killGraceMs, ~resolve) => {
         resultOf(~stdout=display(stdout), ~stderr=display(stderr), outcome),
       );
     };
-  Node.onError(child, error =>
-    finish(
-      Failed(Option.value(Js.Exn.message(error), ~default="unknown error")),
-    )
-  );
+  Node.onError(child, error => finish(Failed(Errors.ofJs(error))));
   Node.onClose(child, (code, signalName) =>
-    finish(exitOutcome(~stopReason=stopReason^, code, signalName))
+    finish(
+      CommandTool.Outcome.ofExit(
+        ~stopReason=stopReason^,
+        Js.Null.toOption(code),
+        Js.Null.toOption(signalName),
+      ),
+    )
   );
   switch (Js.Nullable.toOption(signal)) {
   | Some(signal) when Node.aborted(signal) => stop(Aborted)
@@ -171,7 +164,7 @@ let run = (~killGraceMs=defaultKillGraceMs, command, ~signal) =>
   switch (command.argv) {
   | [] =>
     Js.Promise.resolve(
-      resultOf(~stdout="", ~stderr="", Failed("empty command")),
+      resultOf(~stdout="", ~stderr="", Failed(Catalog.emptyCommand)),
     )
   | [program, ...args] =>
     Js.Promise.make((~resolve, ~reject as _) =>

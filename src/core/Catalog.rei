@@ -23,6 +23,10 @@ let notConfigured: string;
 
 let noIntents: string;
 
+let emptyCommand: string;
+
+let clock: Js.Date.t => string;
+
 let invalidConfiguration: string => string;
 
 let activeTools: Names.Set.t => string;

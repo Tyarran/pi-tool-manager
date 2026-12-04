@@ -13,11 +13,7 @@ type hints = {
   openWorld: option(bool),
 };
 
-type t = {
-  rules: Names.Map.t(permission),
-  presets: Names.Map.t(Names.Map.t(permission)),
-  fallback,
-};
+type t;
 
 let decode:
   (~presets: Names.Set.t, string, Js.Dict.t(Js.Json.t)) => result(t, string);

@@ -86,7 +86,16 @@ let decode = (~presets, path, fields) => {
     );
   Ok({
     rules,
-    presets: presetRules,
+    presets:
+      Names.Map.map(
+        presetRules =>
+          Names.Map.union(
+            (_, _, presetRule) => Some(presetRule),
+            rules,
+            presetRules,
+          ),
+        presetRules,
+      ),
     fallback,
   });
 };
@@ -107,37 +116,29 @@ let fromHints = hints => {
 };
 
 let rulesFor = (policy, ~preset) =>
-  switch (
-    Option.bind(preset, name => Names.Map.find_opt(name, policy.presets))
-  ) {
-  | Some(rules) =>
-    Names.Map.union(
-      (_, _, presetRule) => Some(presetRule),
-      policy.rules,
-      rules,
-    )
-  | None => policy.rules
-  };
+  Option.bind(preset, name => Names.Map.find_opt(name, policy.presets))
+  |> Option.value(~default=policy.rules);
 
 let rank = ((pattern, permission)) => (
   String.length(pattern),
   severity(permission),
 );
 
+let better = (best, candidate) =>
+  switch (best) {
+  | Some(current) when compare(rank(current), rank(candidate)) >= 0 => best
+  | Some(_)
+  | None => Some(candidate)
+  };
+
 let matching = (rules, name) =>
-  Names.Map.bindings(rules)
-  |> List.filter(((pattern, _)) =>
-       Glob.isPattern(pattern) && Glob.matches(pattern, name)
-     )
-  |> List.fold_left(
-       (best, candidate) =>
-         switch (best) {
-         | Some(current) when compare(rank(current), rank(candidate)) >= 0 => best
-         | Some(_)
-         | None => Some(candidate)
-         },
-       None,
-     )
+  Names.Map.fold(
+    (pattern, permission, best) =>
+      Glob.isPattern(pattern) && Glob.matches(pattern, name)
+        ? better(best, (pattern, permission)) : best,
+    rules,
+    None,
+  )
   |> Option.map(snd);
 
 let fallback = (policy, ~hints) =>
@@ -151,6 +152,9 @@ let decide = (policy, ~preset, ~hints, name) => {
   switch (Names.Map.find_opt(name, rules)) {
   | Some(permission) => permission
   | None =>
-    Option.value(matching(rules, name), ~default=fallback(policy, ~hints))
+    switch (matching(rules, name)) {
+    | Some(permission) => permission
+    | None => fallback(policy, ~hints)
+    }
   };
 };

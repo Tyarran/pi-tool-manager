@@ -1,5 +1,11 @@
 let ( let* ) = Result.bind;
 
+let reportUnavailable = (context: Pi.context, state) =>
+  Option.iter(
+    message => Pi.notify(context.ui, message, `error),
+    State.unavailableReason(state),
+  );
+
 let update = (pi, context: Pi.context, change) =>
   switch (State.get()) {
   | Active(config, session) =>
@@ -7,17 +13,13 @@ let update = (pi, context: Pi.context, change) =>
     switch (change(config, session, ~known)) {
     | Ok(session) =>
       State.set(Active(config, session));
-      Guard.apply(pi, config, session, ~known);
       let tools = Session.selection(config, session, ~known);
+      Guard.apply(pi, tools);
       AuditLog.selectionChanged(context, tools);
       Pi.notify(context.ui, Catalog.activeTools(tools), `info);
     | Error(message) => Pi.notify(context.ui, message, `error)
     };
-  | (NotConfigured | Invalid(_)) as state =>
-    Option.iter(
-      message => Pi.notify(context.ui, message, `error),
-      State.unavailableReason(state),
-    )
+  | (NotConfigured | Invalid(_)) as state => reportUnavailable(context, state)
   };
 
 let switchPreset = (pi, text, context) =>
@@ -27,7 +29,7 @@ let switchPreset = (pi, text, context) =>
     (config, _session, ~known) => {
       let* name =
         CommandParser.presetName(
-          ~available=Config.presetNames(config),
+          ~available=Names.keys(config.presets),
           text,
         );
       Session.switchPreset(config, ~known, name);

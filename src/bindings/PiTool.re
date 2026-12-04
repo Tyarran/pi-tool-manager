@@ -9,8 +9,6 @@ type updateCallback;
 
 type context = {cwd: string};
 
-type exposure = string;
-
 type execute('params) =
   (
     string,
@@ -26,26 +24,16 @@ type definition('params) = {
   label: string,
   description: string,
   parameters: Js.Json.t,
-  exposure: option(exposure),
   defaultActive: option(bool),
   execute: execute('params),
 };
 
 let define =
-    (
-      ~name,
-      ~label,
-      ~description,
-      ~parameters,
-      ~exposure=?,
-      ~defaultActive=?,
-      execute,
-    ) => {
+    (~name, ~label, ~description, ~parameters, ~defaultActive=?, execute) => {
   name,
   label,
   description,
   parameters,
-  exposure,
   defaultActive,
   execute,
 };
@@ -73,5 +61,3 @@ let failure = message => {
   content: [|text(message)|],
   isError: true,
 };
-
-let modelOnly = "model-only";

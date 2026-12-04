@@ -23,14 +23,11 @@ let selection = (config: Config.t, session, ~known) => {
   Selection.apply(~known, base, session.adjustments);
 };
 
-let allows = (config: Config.t, session, name) => {
-  let base =
-    switch (Option.bind(session.preset, presetOf(config))) {
-    | Some(preset) => Selection.selects(~base=config.baseTools, preset, name)
-    | None => Selection.covers(config.baseTools, name)
-    };
-  Selection.includes(~base, session.adjustments, name);
-};
+let allows = (config, session, name) =>
+  Names.Set.mem(
+    name,
+    selection(config, session, ~known=Names.Set.singleton(name)),
+  );
 
 let needsSync = (config, session, ~known, ~active as current) =>
   !
@@ -46,7 +43,7 @@ let switchPreset = (config: Config.t, ~known, name) =>
       Printf.sprintf(
         "Unknown preset \"%s\" (available: %s)",
         name,
-        String.concat(", ", Config.presetNames(config)),
+        Names.join(Names.keys(config.presets)),
       ),
     )
   | Some(preset) =>

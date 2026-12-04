@@ -27,7 +27,10 @@ let ( let* ) = Result.bind;
 
 let parsed = (parse, path, json) => {
   let* texts = Decode.list(Decode.string, path, json);
-  parse(texts) |> Result.map_error(message => path ++ " " ++ message);
+  switch (parse(texts)) {
+  | Ok(value) => Ok(value)
+  | Error(message) => Decode.fail(path, message)
+  };
 };
 
 let toolNames = parsed(Selection.parseNames);
@@ -168,4 +171,10 @@ let decode = settings =>
   | Some(json) => decodeConfig(key, json) |> Result.map(Option.some)
   };
 
-let presetNames = config => Names.Set.elements(Names.keys(config.presets));
+let hiddenIntents = {
+  conversation: false,
+  workingMessage: false,
+};
+
+let shownIntents = config =>
+  config.intents ? config.showIntents : hiddenIntents;
