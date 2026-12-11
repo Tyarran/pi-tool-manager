@@ -86,7 +86,7 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 | `WorkingIntent` | Shows the current intent in pi's working message |
 | `IntentHistoryWidget` | `/tool-intents`: the latest intents in a widget above the editor |
 | `AuditLog` | Writes the audit events |
-| `Commands` | `/tool-preset` and `/tool` |
+| `Commands` | `/tool-preset` and `/tool`, and the message that tells the model about the tools they changed |
 | `CommandTools` | Registration of the command-line tools |
 | `Runner` | Runs a process, bounds its output and kills its process group |
 | `Logs` | Private files holding the full output of truncated commands |

@@ -283,6 +283,92 @@ describe("commands", () => {
   );
 });
 
+describe("toolChanges", () => {
+  let sent = (fake: FakePi.t) =>
+    List.map(
+      ((message: Pi.customMessage, delivery: Pi.delivery)) =>
+        (
+          message.customType,
+          message.content,
+          message.display,
+          delivery.triggerTurn,
+          delivery.deliverAs,
+        ),
+      fake.messages,
+    );
+
+  let startTelling = toolChanges =>
+    startWith(
+      ~extra={|"toolChanges": |} ++ toolChanges ++ ",",
+      {|["read", "edit", "bash", "echo", "count"]|},
+    );
+
+  test("tells the model the tools /tool changed and resumes it", () => {
+    let fake = start();
+    FakePi.runCommand(fake, "tool", "+bash -edit");
+    expect(sent(fake))
+    |> toEqual([
+         (
+           "pi-tool-manager.tool-changes",
+           "The user changed your tools.\nAdded: bash\nRemoved: edit\nContinue your task with the tools now available.",
+           true,
+           true,
+           "followUp",
+         ),
+       ]);
+  });
+
+  test("names the preset /tool-preset switched to", () => {
+    let fake = start();
+    FakePi.runCommand(fake, "tool-preset", "read-only");
+    expect(List.map(((_, content, _, _, _)) => content, sent(fake)))
+    |> toEqual([
+         "The user switched to preset read-only.\nThe user changed your tools.\nRemoved: count, echo, edit\nContinue your task with the tools now available.",
+       ]);
+  });
+
+  testAll(
+    "says nothing when the tools stay the same",
+    [
+      ("tool", "+read"),
+      ("tool", "-bash"),
+      ("tool-preset", "no-bash"),
+      ("tool", "+ghost"),
+      ("tool-preset", "code"),
+    ],
+    ((command, args)) => {
+      let fake = start();
+      FakePi.runCommand(fake, command, args);
+      expect(fake.messages) |> toEqual([]);
+    },
+  );
+
+  test("says nothing when tellModel is off, and still notifies the user", () => {
+    let fake = startTelling({|{"tellModel": false}|});
+    FakePi.runCommand(fake, "tool", "+bash");
+    expect((fake.messages, fake.notifications))
+    |> toEqual(([], [("info", "Added: bash")]));
+  });
+
+  test("hides the message from the conversation when show is off", () => {
+    let fake = startTelling({|{"show": false}|});
+    FakePi.runCommand(fake, "tool", "+bash");
+    expect(List.map(((_, _, display, _, _)) => display, sent(fake)))
+    |> toEqual([false]);
+  });
+
+  test("says nothing about tools that register late", () => {
+    let fake =
+      startWith(
+        ~tools=[FakePi.builtin("mcp__docs__search", "Search docs")],
+        {|["read", "mcp__docs__*"]|},
+      );
+    FakePi.startTurn(fake);
+    expect((FakePi.active(fake), fake.messages))
+    |> toEqual((["mcp__docs__search", "read"], []));
+  });
+});
+
 describe("guard", () => {
   testPromise("selects late tools matched by a pattern", () => {
     let fake =

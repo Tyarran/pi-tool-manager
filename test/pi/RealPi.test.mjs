@@ -359,3 +359,31 @@ test("strictIntent passes the intent of a call to the calls it makes", async () 
   assert.deepEqual(toolResults(session), ["echo nested"]);
   session.dispose();
 });
+
+test("/tool tells the model about its new tools and resumes it", async () => {
+  const seen = [];
+  const { session } = await startSession({
+    responses: [
+      (context) => {
+        const last = context.messages.at(-1);
+        seen.push({
+          role: last.role,
+          text: last.content.map((block) => block.text).join(""),
+          tools: getCurrentTools(context.messages).map((tool) => tool.name),
+        });
+        return fauxAssistantMessage("resumed");
+      },
+    ],
+  });
+  await session.prompt("/tool -script");
+  await session.waitForIdle();
+
+  assert.deepEqual(seen, [
+    {
+      role: "user",
+      text: "The user changed your tools.\nRemoved: script\nContinue your task with the tools now available.",
+      tools: ["read", "strict_echo"],
+    },
+  ]);
+  session.dispose();
+});

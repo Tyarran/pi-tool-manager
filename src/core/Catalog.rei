@@ -33,4 +33,8 @@ let selectionChange: (~before: Names.Set.t, ~after: Names.Set.t) => string;
 
 let switchedPreset: string => string;
 
+let toolChangeNotice:
+  (~preset: option(string), ~before: Names.Set.t, ~after: Names.Set.t) =>
+  option(string);
+
 let blocked: string => string;

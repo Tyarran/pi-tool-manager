@@ -149,6 +149,39 @@ describe("Config.decode", () => {
   );
 
   testAll(
+    "decodes how the model hears about tool changes",
+    [
+      ({|{"baseTools": []}|}, Ok(Some((true, true)))),
+      ({|{"baseTools": [], "toolChanges": {}}|}, Ok(Some((true, true)))),
+      (
+        {|{"baseTools": [], "toolChanges": {"tellModel": false}}|},
+        Ok(Some((false, true))),
+      ),
+      (
+        {|{"baseTools": [], "toolChanges": {"show": false}}|},
+        Ok(Some((true, false))),
+      ),
+      (
+        {|{"baseTools": [], "toolChanges": false}|},
+        Error("pi-tool-manager.toolChanges must be an object"),
+      ),
+      (
+        {|{"baseTools": [], "toolChanges": {"show": "no"}}|},
+        Error("pi-tool-manager.toolChanges.show must be a boolean"),
+      ),
+    ],
+    ((text, expected)) =>
+    expect(
+      decodeField(
+        (config: Config.t) =>
+          (config.toolChanges.tellModel, config.toolChanges.show),
+        text,
+      ),
+    )
+    |> toEqual(expected)
+  );
+
+  testAll(
     "shows no intent when intents are turned off",
     [
       ({|{"baseTools": []}|}, Ok(Some((true, true)))),

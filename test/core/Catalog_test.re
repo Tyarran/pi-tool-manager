@@ -89,6 +89,47 @@ describe("Catalog", () => {
     |> toEqual("Switched to preset no-bash")
   );
 
+  testAll(
+    "tells the model how its tools changed",
+    [
+      (
+        None,
+        ["read"],
+        ["bash", "read"],
+        Some(
+          "The user changed your tools.\nAdded: bash\nContinue your task with the tools now available.",
+        ),
+      ),
+      (
+        None,
+        ["bash", "read"],
+        ["edit", "read"],
+        Some(
+          "The user changed your tools.\nAdded: edit\nRemoved: bash\nContinue your task with the tools now available.",
+        ),
+      ),
+      (
+        Some("read-only"),
+        ["edit", "read"],
+        ["read"],
+        Some(
+          "The user switched to preset read-only.\nThe user changed your tools.\nRemoved: edit\nContinue your task with the tools now available.",
+        ),
+      ),
+      (None, ["read"], ["read"], None),
+      (Some("no-bash"), ["read"], ["read"], None),
+    ],
+    ((preset, before, after, expected)) =>
+    expect(
+      Catalog.toolChangeNotice(
+        ~preset,
+        ~before=Names.Set.of_list(before),
+        ~after=Names.Set.of_list(after),
+      ),
+    )
+    |> toEqual(expected)
+  );
+
   test("says why a tool runs without an intent", () =>
     expect(Catalog.unsupportedSchema("search", Keyword("oneOf")))
     |> toEqual(

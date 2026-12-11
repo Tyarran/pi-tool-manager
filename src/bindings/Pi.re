@@ -71,12 +71,26 @@ type block = {
   reason: string,
 };
 
+type customMessage = {
+  customType: string,
+  content: string,
+  display: bool,
+};
+
+type delivery = {
+  triggerTurn: bool,
+  deliverAs: string,
+};
+
 [@mel.send] external sessionId: sessionManager => string = "getSessionId";
 
 [@mel.send] external branch: sessionManager => array(Js.Json.t) = "getBranch";
 
 [@mel.send]
 external appendEntry: (api, string, Js.Json.t) => unit = "appendEntry";
+
+[@mel.send]
+external sendMessage: (api, customMessage, delivery) => unit = "sendMessage";
 
 [@mel.send]
 external onToolExecutionStart:

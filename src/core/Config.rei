@@ -8,6 +8,11 @@ type intentHistory = {
   shortcut: option(string),
 };
 
+type toolChanges = {
+  tellModel: bool,
+  show: bool,
+};
+
 type t = {
   baseTools: Names.Set.t,
   defaultPreset: option(string),
@@ -17,6 +22,7 @@ type t = {
   strictIntent: bool,
   showIntents,
   intentHistory,
+  toolChanges,
   policy: Policy.t,
   audit: option(Audit.config),
 };

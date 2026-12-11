@@ -119,13 +119,35 @@ let invalidConfiguration = message =>
 let namesLine = (label, names) =>
   Names.Set.is_empty(names) ? [] : [label ++ ": " ++ Names.join(names)];
 
+let changeLines = (~before, ~after) =>
+  namesLine("Added", Names.Set.diff(after, before))
+  @ namesLine("Removed", Names.Set.diff(before, after));
+
 let selectionChange = (~before, ~after) =>
-  switch (
-    namesLine("Added", Names.Set.diff(after, before))
-    @ namesLine("Removed", Names.Set.diff(before, after))
-  ) {
+  switch (changeLines(~before, ~after)) {
   | [] => "No change"
   | lines => String.concat("\n", lines)
+  };
+
+let toolChangeNotice = (~preset, ~before, ~after) =>
+  switch (changeLines(~before, ~after)) {
+  | [] => None
+  | lines =>
+    let switched =
+      Option.fold(
+        ~none=[],
+        ~some=name => ["The user switched to preset " ++ name ++ "."],
+        preset,
+      );
+    Some(
+      String.concat(
+        "\n",
+        switched
+        @ ["The user changed your tools."]
+        @ lines
+        @ ["Continue your task with the tools now available."],
+      ),
+    );
   };
 
 let switchedPreset = name => "Switched to preset " ++ name;

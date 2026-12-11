@@ -71,11 +71,24 @@ type block = {
   reason: string,
 };
 
+type customMessage = {
+  customType: string,
+  content: string,
+  display: bool,
+};
+
+type delivery = {
+  triggerTurn: bool,
+  deliverAs: string,
+};
+
 let sessionId: sessionManager => string;
 
 let branch: sessionManager => array(Js.Json.t);
 
 let appendEntry: (api, string, Js.Json.t) => unit;
+
+let sendMessage: (api, customMessage, delivery) => unit;
 
 let onToolExecutionStart: (api, (toolExecutionStart, context) => unit) => unit;
 

@@ -8,6 +8,11 @@ type intentHistory = {
   shortcut: option(string),
 };
 
+type toolChanges = {
+  tellModel: bool,
+  show: bool,
+};
+
 type t = {
   baseTools: Names.Set.t,
   defaultPreset: option(string),
@@ -17,6 +22,7 @@ type t = {
   strictIntent: bool,
   showIntents,
   intentHistory,
+  toolChanges,
   policy: Policy.t,
   audit: option(Audit.config),
 };
@@ -94,6 +100,23 @@ let decodeIntentHistory = (path, json) => {
   });
 };
 
+let tellEverything = {
+  tellModel: true,
+  show: true,
+};
+
+let decodeToolChanges = (path, json) => {
+  let* fields = Decode.object_(path, json);
+  let* tellModel =
+    Decode.fieldOr(Decode.bool, "tellModel", ~default=true, path, fields);
+  let* show =
+    Decode.fieldOr(Decode.bool, "show", ~default=true, path, fields);
+  Ok({
+    tellModel,
+    show,
+  });
+};
+
 let decodeConfig = (path, json) => {
   let* fields = Decode.object_(path, json);
   let* baseTools = Decode.field(toolNames, "baseTools", path, fields);
@@ -149,6 +172,14 @@ let decodeConfig = (path, json) => {
       path,
       fields,
     );
+  let* toolChanges =
+    Decode.fieldOr(
+      decodeToolChanges,
+      "toolChanges",
+      ~default=tellEverything,
+      path,
+      fields,
+    );
   let* policy = Policy.decode(~presets=presetNames, path, fields);
   let* audit = Audit.decode(path, fields);
   Ok({
@@ -160,6 +191,7 @@ let decodeConfig = (path, json) => {
     strictIntent,
     showIntents,
     intentHistory,
+    toolChanges,
     policy,
     audit,
   });

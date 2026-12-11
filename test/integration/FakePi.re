@@ -20,6 +20,7 @@ type t = {
   commands: Hashtbl.t(string, Pi.command),
   shortcuts: Hashtbl.t(string, Pi.shortcut),
   mutable notifications: list((string, string)),
+  mutable messages: list((Pi.customMessage, Pi.delivery)),
   annotations: Hashtbl.t(string, Pi.annotations),
   mutable answer: option(bool),
   mutable confirmations: list((string, string)),
@@ -42,6 +43,7 @@ type api = {
   registerShortcut: (string, Pi.shortcut) => unit,
   registerTool: tool => unit,
   appendEntry: (string, Js.Json.t) => unit,
+  sendMessage: (Pi.customMessage, Pi.delivery) => unit,
   registerEntryRenderer: (string, entryRenderer) => unit,
 };
 
@@ -128,6 +130,7 @@ let create = settings => {
     commands: Hashtbl.create(4),
     shortcuts: Hashtbl.create(2),
     notifications: [],
+    messages: [],
     annotations: Hashtbl.create(4),
     answer: None,
     confirmations: [],
@@ -204,6 +207,8 @@ let api = fake =>
     registerTool: register(fake),
     appendEntry: (customType, data) =>
       fake.entries = fake.entries @ [customEntry(customType, data)],
+    sendMessage: (message, delivery) =>
+      fake.messages = fake.messages @ [(message, delivery)],
     registerEntryRenderer: (customType, renderer) =>
       Hashtbl.replace(fake.entryRenderers, customType, renderer),
   });

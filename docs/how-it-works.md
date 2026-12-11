@@ -103,6 +103,33 @@ Writing the log never blocks a call: if the file cannot be written, the error is
 
 Both commands fail without changing anything when a tool is unknown. At session start, the `defaultPreset` is applied with the tools known so far; the others are enabled as soon as they register. The selection is not saved: every new session starts from the `defaultPreset`.
 
+## Telling the model about tool changes
+
+When `/tool` or `/tool-preset` adds or removes at least one tool, the extension tells the model and lets it resume on its own: after a model stops because a tool is unavailable, `/tool +bash` is enough, without writing "I enabled bash". The model receives:
+
+```text
+The user switched to preset no-bash.
+The user changed your tools.
+Added: bash
+Removed: edit
+Continue your task with the tools now available.
+```
+
+The first line only comes with `/tool-preset`, and patterns are expanded to the tools they changed. When the agent is idle, the message starts a turn at once; when it is running, the message waits until it finishes, then starts a turn.
+
+No message is sent when the command changes nothing, when it fails, or when the selection changes without a command: tools that register late, the `defaultPreset` at session start.
+
+`toolChanges` controls this behavior; both keys are on by default:
+
+```json
+"toolChanges": { "tellModel": true, "show": true }
+```
+
+| Key | Default | Description |
+|---|---|---|
+| `tellModel` | `true` | Tell the model and resume it. `false` keeps the model waiting for your next message, as before. |
+| `show` | `true` | Show the message in the conversation. The model receives it either way. No effect when `tellModel` is `false`. |
+
 ## Invalid configuration
 
 If the configuration is invalid, the extension does nothing but report the error: pi keeps its default behavior until the configuration is fixed and reloaded.

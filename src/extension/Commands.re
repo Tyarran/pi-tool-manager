@@ -6,7 +6,33 @@ let reportUnavailable = (context: Pi.context, state) =>
     State.unavailableReason(state),
   );
 
-let update = (pi, context: Pi.context, ~report, change) =>
+let tellModel = (pi, config: Config.t, ~preset, ~before, ~after) =>
+  if (config.toolChanges.tellModel) {
+    Option.iter(
+      content =>
+        Pi.sendMessage(
+          pi,
+          {
+            customType: "pi-tool-manager.tool-changes",
+            content,
+            display: config.toolChanges.show,
+          },
+          {
+            triggerTurn: true,
+            deliverAs: "followUp",
+          },
+        ),
+      Catalog.toolChangeNotice(~preset, ~before, ~after),
+    );
+  };
+
+let report = (~preset, ~before, ~after) =>
+  switch (preset) {
+  | Some(name) => Catalog.switchedPreset(name)
+  | None => Catalog.selectionChange(~before, ~after)
+  };
+
+let update = (pi, context: Pi.context, ~preset, change) =>
   switch (State.get()) {
   | Active(config, session) =>
     let known = Tools.names(Tools.all(pi));
@@ -17,7 +43,8 @@ let update = (pi, context: Pi.context, ~report, change) =>
       let after = Session.selection(config, session, ~known);
       Guard.apply(pi, after);
       AuditLog.selectionChanged(context, after);
-      Pi.notify(context.ui, report(~before, ~after), `info);
+      Pi.notify(context.ui, report(~preset, ~before, ~after), `info);
+      tellModel(pi, config, ~preset, ~before, ~after);
     | Error(message) => Pi.notify(context.ui, message, `error)
     };
   | (NotConfigured | Invalid(_)) as state => reportUnavailable(context, state)
@@ -30,12 +57,8 @@ let switchPreset = (pi, text, context: Pi.context) =>
       CommandParser.presetName(~available=Names.keys(config.presets), text)
     ) {
     | Ok(name) =>
-      update(
-        pi,
-        context,
-        ~report=(~before as _, ~after as _) => Catalog.switchedPreset(name),
-        (config, _session, ~known) =>
-          Session.switchPreset(config, ~known, name),
+      update(pi, context, ~preset=Some(name), (config, _session, ~known) =>
+        Session.switchPreset(config, ~known, name)
       )
     | Error(message) => Pi.notify(context.ui, message, `error)
     }
@@ -46,7 +69,7 @@ let adjust = (pi, text, context) =>
   update(
     pi,
     context,
-    ~report=Catalog.selectionChange,
+    ~preset=None,
     (_config, session, ~known) => {
       let* modifiers = CommandParser.adjustments(text);
       Session.adjust(~known, session, modifiers);
