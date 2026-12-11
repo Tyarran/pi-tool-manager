@@ -97,8 +97,8 @@ Writing the log never blocks a call: if the file cannot be written, the error is
 
 | Command | Effect |
 |---|---|
-| `/tool-preset <name>` | Switch to a preset for the current session and reset the `/tool` adjustments. |
-| `/tool +name -name …` | Add or remove tools for the current session, on top of the preset. |
+| `/tool-preset <name>` | Switch to a preset for the current session and reset the `/tool` adjustments. Reports `Switched to preset <name>`. |
+| `/tool +name -name …` | Add or remove tools for the current session, on top of the preset. Reports the tools added and removed, one line each, or `No change`. |
 | `/tool-intents [count]` | Show or hide, above the editor, the latest intents of the session with their time and tool. Without `count`, it toggles the list and shows `intentHistory.limit` intents (10 by default). With `count`, it shows that many, even if the list is already shown, until the list is hidden. The list follows new answers and `/tree`; it is never sent to the model. `alt+i` toggles it like `/tool-intents` without `count`; change the key with `intentHistory.shortcut`, or turn it off with `""`. A key that pi reserves, such as `ctrl+o`, is refused with a warning at startup. |
 
 Both commands fail without changing anything when a tool is unknown. At session start, the `defaultPreset` is applied with the tools known so far; the others are enabled as soon as they register. The selection is not saved: every new session starts from the `defaultPreset`.

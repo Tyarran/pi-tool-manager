@@ -63,7 +63,7 @@ Every entry can be a pattern where `*` matches any characters, for example to se
 - A pattern selects every registered tool it matches, including tools registered later, such as the tools of an MCP server that connects after the session started.
 - `+pattern` adds the matching tools, `-pattern` removes the selected tools it matches. Entries apply in order.
 - `/tool +pattern` fails when the pattern matches no registered tool; a pattern in the configuration may match nothing yet.
-- The selection reported by `/tool` and `/tool-preset` lists the tools the patterns currently match.
+- `/tool` reports the tools it added and removed, with each pattern expanded to the tools it currently matches.
 
 ## Policies
 

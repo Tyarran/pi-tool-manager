@@ -6,40 +6,47 @@ let reportUnavailable = (context: Pi.context, state) =>
     State.unavailableReason(state),
   );
 
-let update = (pi, context: Pi.context, change) =>
+let update = (pi, context: Pi.context, ~report, change) =>
   switch (State.get()) {
   | Active(config, session) =>
     let known = Tools.names(Tools.all(pi));
+    let before = Session.selection(config, session, ~known);
     switch (change(config, session, ~known)) {
     | Ok(session) =>
       State.set(Active(config, session));
-      let tools = Session.selection(config, session, ~known);
-      Guard.apply(pi, tools);
-      AuditLog.selectionChanged(context, tools);
-      Pi.notify(context.ui, Catalog.activeTools(tools), `info);
+      let after = Session.selection(config, session, ~known);
+      Guard.apply(pi, after);
+      AuditLog.selectionChanged(context, after);
+      Pi.notify(context.ui, report(~before, ~after), `info);
     | Error(message) => Pi.notify(context.ui, message, `error)
     };
   | (NotConfigured | Invalid(_)) as state => reportUnavailable(context, state)
   };
 
-let switchPreset = (pi, text, context) =>
-  update(
-    pi,
-    context,
-    (config, _session, ~known) => {
-      let* name =
-        CommandParser.presetName(
-          ~available=Names.keys(config.presets),
-          text,
-        );
-      Session.switchPreset(config, ~known, name);
-    },
-  );
+let switchPreset = (pi, text, context: Pi.context) =>
+  switch (State.get()) {
+  | Active(config, _) =>
+    switch (
+      CommandParser.presetName(~available=Names.keys(config.presets), text)
+    ) {
+    | Ok(name) =>
+      update(
+        pi,
+        context,
+        ~report=(~before as _, ~after as _) => Catalog.switchedPreset(name),
+        (config, _session, ~known) =>
+          Session.switchPreset(config, ~known, name),
+      )
+    | Error(message) => Pi.notify(context.ui, message, `error)
+    }
+  | (NotConfigured | Invalid(_)) as state => reportUnavailable(context, state)
+  };
 
 let adjust = (pi, text, context) =>
   update(
     pi,
     context,
+    ~report=Catalog.selectionChange,
     (_config, session, ~known) => {
       let* modifiers = CommandParser.adjustments(text);
       Session.adjust(~known, session, modifiers);

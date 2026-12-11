@@ -29,6 +29,8 @@ let clock: Js.Date.t => string;
 
 let invalidConfiguration: string => string;
 
-let activeTools: Names.Set.t => string;
+let selectionChange: (~before: Names.Set.t, ~after: Names.Set.t) => string;
+
+let switchedPreset: string => string;
 
 let blocked: string => string;

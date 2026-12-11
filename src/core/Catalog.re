@@ -116,7 +116,19 @@ let invalidConfiguration = message =>
     message,
   );
 
-let activeTools = tools => "Active tools: " ++ Names.join(tools);
+let namesLine = (label, names) =>
+  Names.Set.is_empty(names) ? [] : [label ++ ": " ++ Names.join(names)];
+
+let selectionChange = (~before, ~after) =>
+  switch (
+    namesLine("Added", Names.Set.diff(after, before))
+    @ namesLine("Removed", Names.Set.diff(before, after))
+  ) {
+  | [] => "No change"
+  | lines => String.concat("\n", lines)
+  };
+
+let switchedPreset = name => "Switched to preset " ++ name;
 
 let blocked = name =>
   Printf.sprintf(

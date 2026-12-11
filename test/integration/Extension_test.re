@@ -201,7 +201,44 @@ describe("commands", () => {
     let fake = start();
     FakePi.runCommand(fake, "tool-preset", "read-only");
     expect((FakePi.active(fake), fake.notifications))
-    |> toEqual((["read"], [("info", "Active tools: read")]));
+    |> toEqual((["read"], [("info", "Switched to preset read-only")]));
+  });
+
+  test("/tool-preset reports the preset even when it is already active", () => {
+    let fake = start();
+    FakePi.runCommand(fake, "tool-preset", "no-bash");
+    expect(fake.notifications)
+    |> toEqual([("info", "Switched to preset no-bash")]);
+  });
+
+  testAll(
+    "/tool reports the tools it added and removed",
+    [
+      ("+bash -edit", "Added: bash\nRemoved: edit"),
+      ("+bash", "Added: bash"),
+      ("-edit", "Removed: edit"),
+      ("+read", "No change"),
+      ("-bash", "No change"),
+    ],
+    ((args, message)) => {
+      let fake = start();
+      FakePi.runCommand(fake, "tool", args);
+      expect(fake.notifications) |> toEqual([("info", message)]);
+    },
+  );
+
+  test("/tool lists every tool a pattern added", () => {
+    let fake =
+      start(
+        ~tools=[
+          FakePi.builtin("mcp__docs__search", "Search docs"),
+          FakePi.builtin("mcp__jira__search", "Search Jira"),
+        ],
+        (),
+      );
+    FakePi.runCommand(fake, "tool", "+mcp__*");
+    expect(fake.notifications)
+    |> toEqual([("info", "Added: mcp__docs__search, mcp__jira__search")]);
   });
 
   test("/tool adjusts the session until the next preset switch", () => {

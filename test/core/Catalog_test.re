@@ -62,6 +62,33 @@ describe("Catalog", () => {
     |> toEqual(expected)
   );
 
+  testAll(
+    "reports the tools a selection change added and removed",
+    [
+      (["read"], ["grep", "read"], "Added: grep"),
+      (["bash", "read"], ["read"], "Removed: bash"),
+      (
+        ["bash", "read"],
+        ["read", "grep", "edit"],
+        "Added: edit, grep\nRemoved: bash",
+      ),
+      (["read"], ["read"], "No change"),
+    ],
+    ((before, after, expected)) =>
+    expect(
+      Catalog.selectionChange(
+        ~before=Names.Set.of_list(before),
+        ~after=Names.Set.of_list(after),
+      ),
+    )
+    |> toEqual(expected)
+  );
+
+  test("reports the new preset", () =>
+    expect(Catalog.switchedPreset("no-bash"))
+    |> toEqual("Switched to preset no-bash")
+  );
+
   test("says why a tool runs without an intent", () =>
     expect(Catalog.unsupportedSchema("search", Keyword("oneOf")))
     |> toEqual(
