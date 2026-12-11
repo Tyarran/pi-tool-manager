@@ -23,6 +23,7 @@ nav = [
     { "How it works" = "how-it-works.md" },
     { "Selection and presets" = "configuration.md" },
     { "Command-line tools" = "command-tools.md" },
+    { "Extension API" = "api.md" },
   ] },
 ]
 

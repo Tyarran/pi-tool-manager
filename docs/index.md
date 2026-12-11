@@ -38,6 +38,7 @@ flowchart LR
 - [How it works](how-it-works.md): the selection, the `_intent` argument, the strict whitelist, `strictIntent`, the audit log and the commands.
 - [Selection and presets](configuration.md): `baseTools`, presets, `*` patterns, `allow` / `ask` / `deny` policies, and how global and project settings merge.
 - [Command-line tools](command-tools.md): declare tools in JSON, with validated parameters, a controlled environment and an optional shell mode.
+- [Extension API](api.md): switch the preset and add or remove tools from another extension, through pi's event bus.
 
 ## Project
 

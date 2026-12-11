@@ -29,11 +29,19 @@ type t = {
   mutable workingMessages: list(option(string)),
   mutable widget: option((Js.Json.t, PiTui.theme) => PiTui.component),
   entryRenderers: Hashtbl.t(string, entryRenderer),
+  busHandlers: Hashtbl.t(string, Js.Json.t => unit),
+  mutable emitted: list(string),
 }
 and entryRenderer =
   (Js.Json.t, Js.Json.t, PiTui.theme) => Js.Undefined.t(PiTui.component);
 
+type bus = {
+  on: (string, Js.Json.t => unit) => unit,
+  emit: (string, Js.Json.t) => unit,
+};
+
 type api = {
+  events: bus,
   getSettings: unit => Js.Dict.t(Js.Json.t),
   getAllTools: unit => array(Pi.toolInfo),
   getActiveTools: unit => array(string),
@@ -139,6 +147,8 @@ let create = settings => {
     workingMessages: [],
     widget: None,
     entryRenderers: Hashtbl.create(2),
+    busHandlers: Hashtbl.create(4),
+    emitted: [],
   };
   List.iter(
     (tool: tool) => Hashtbl.replace(fake.tools, tool.name, tool),
@@ -186,6 +196,16 @@ let customEntry = (customType, data) =>
 
 let api = fake =>
   toPi({
+    events: {
+      on: (channel, handler) =>
+        Hashtbl.add(fake.busHandlers, channel, handler),
+      emit: (channel, data) => {
+        fake.emitted = fake.emitted @ [channel];
+        Hashtbl.find_all(fake.busHandlers, channel)
+        |> List.rev
+        |> List.iter(handler => handler(data));
+      },
+    },
     getSettings: () => fake.settings,
     getAllTools: () =>
       Hashtbl.to_seq_values(fake.tools)
@@ -246,6 +266,13 @@ let emit = (fake, event, payload) =>
     handler => ignore(handler(payload, context(fake))),
     handlers(fake, event),
   );
+
+let request = (fake, channel, data) => {
+  fake.emitted = fake.emitted @ [channel];
+  Hashtbl.find_all(fake.busHandlers, channel)
+  |> List.rev
+  |> List.iter(handler => handler(data));
+};
 
 let startSession = (~sessionId="session-1", fake) => {
   fake.sessionId = sessionId;
@@ -397,18 +424,17 @@ let toolCallBlock = ((id, name, arguments)) =>
     ]),
   );
 
-let assistantMessage = calls =>
+let messageOf = content =>
   Js.Json.object_(
     Js.Dict.fromList([
       ("role", Js.Json.string("assistant")),
-      (
-        "content",
-        Js.Json.array(Array.of_list(List.map(toolCallBlock, calls))),
-      ),
+      ("content", Js.Json.array(Array.of_list(content))),
       ("provider", Js.Json.string("fake")),
       ("stopReason", Js.Json.string("toolUse")),
     ]),
   );
+
+let assistantMessage = calls => messageOf(List.map(toolCallBlock, calls));
 
 let text = (result: PiTool.result) =>
   result.content
@@ -540,27 +566,12 @@ let streamedBlock = ((id, name)) =>
 
 let streamEvents = (fake, calls, events) => {
   let blocks = List.map(streamedBlock, calls);
-  let message =
-    Js.Json.object_(
-      Js.Dict.fromList([
-        ("role", Js.Json.string("assistant")),
-        (
-          "content",
-          Js.Json.array(Array.of_list(List.map(Js.Json.object_, blocks))),
-        ),
-        ("provider", Js.Json.string("fake")),
-        ("stopReason", Js.Json.string("toolUse")),
-      ]),
-    );
-  let indexOf = id => {
-    let rec find = (index, calls) =>
-      switch (calls) {
-      | [(callId, _), ..._] when callId == id => index
-      | [_, ...rest] => find(index + 1, rest)
-      | [] => failwith("unknown streamed call " ++ id)
-      };
-    find(0, calls);
-  };
+  let message = messageOf(List.map(Js.Json.object_, blocks));
+  let indexOf = id =>
+    switch (List.find_index(((callId, _)) => callId == id, calls)) {
+    | Some(index) => index
+    | None => failwith("unknown streamed call " ++ id)
+    };
   let setArguments = (id, json) =>
     Js.Dict.set(
       List.nth(blocks, indexOf(id)),

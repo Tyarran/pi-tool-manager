@@ -89,7 +89,7 @@ A call is recorded when it ends, or as soon as it is blocked:
 
 - `decision` is `allowed`, `approved` (confirmed by you) or `blocked`, with the `reason` of the block: outside the selection, denied by a policy, refused confirmation, or missing intent.
 - `intent` is the intent of the call, also when it is blocked. `intentSource` is `declared` when the model wrote it in the call, `inherited` when another tool made the call (see [Calls made by other tools](#calls-made-by-other-tools)), and `null` without an intent.
-- `/tool-preset` and `/tool` record a `selection` event with the preset, the adjustments and the selected tools.
+- `/tool-preset` and `/tool` record a `selection` event with the preset, the adjustments and the selected tools. A change requested by another extension through the [Extension API](api.md) records the same event with a `source` field.
 
 Writing the log never blocks a call: if the file cannot be written, the error is reported once.
 

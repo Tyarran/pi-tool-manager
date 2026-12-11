@@ -226,6 +226,24 @@ external onTurnStart:
   (api, [@mel.as "turn_start"] _, (Js.Json.t, context) => unit) => unit =
   "on";
 
+type eventBus;
+
+[@mel.get] external events: api => eventBus = "events";
+
+[@mel.send]
+external busOn: (eventBus, string, Js.Json.t => unit) => unit = "on";
+
+[@mel.send] external busEmit: (eventBus, string, Js.Json.t) => unit = "emit";
+
+let onEvent = (pi, channel, handler) => busOn(events(pi), channel, handler);
+
+let emitEvent = (pi, channel, data) => busEmit(events(pi), channel, data);
+
+[@mel.send]
+external onSessionShutdown:
+  (api, [@mel.as "session_shutdown"] _, (Js.Json.t, context) => unit) => unit =
+  "on";
+
 [@mel.send]
 external onToolCall:
   (

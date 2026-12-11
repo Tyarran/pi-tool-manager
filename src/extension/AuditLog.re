@@ -137,7 +137,7 @@ let finished = (context, result: Pi.toolExecutionEnd) =>
   | (None, _) => ()
   };
 
-let selectionChanged = (context, tools) =>
+let selectionChanged = (context, origin, tools) =>
   switch (active()) {
   | Some(target) =>
     write(
@@ -146,6 +146,7 @@ let selectionChanged = (context, tools) =>
       Audit.selectionEvent(
         ~timestamp=timestamp(),
         ~sessionId=target.session.id,
+        ~origin,
         ~preset=target.current.preset,
         ~adjustments=target.current.adjustments,
         Names.Set.elements(tools),

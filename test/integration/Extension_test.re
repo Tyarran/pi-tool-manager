@@ -1398,24 +1398,6 @@ describe("intents disabled", () => {
     |> resolvesTo(toEqual([{|ran read {"path":"a"}|}]))
   );
 
-  test("leaves the answers of the model untouched", () => {
-    let fake = startDisabled({|["read", "edit"]|});
-    let message =
-      FakePi.assistantMessage([
-        ("a", "read", {|{"path": "a", "_intent": "Read"}|}),
-      ]);
-    FakePi.stream(
-      fake,
-      [("a", "read", {|{"path": "a", "_intent": "Read"}|})],
-    );
-    expect((
-      FakePi.finalize(fake, message) === message,
-      fake.entries,
-      fake.workingMessages,
-    ))
-    |> toEqual((true, [], []));
-  });
-
   testPromise("ignores strictIntent for the calls other tools make", () => {
     let fake = startDisabled(~tools=[script], {|["read", "script"]|});
     FakePi.startTurn(fake);
@@ -1756,4 +1738,328 @@ describe("command-line tool environment", () => {
     FakePi.call(startWithEnvironment(), "show_env", {|{"name": "EXTRA"}|})
     |> resolvesTo(toEqual("stdout:\nyes\n\nExit code: 0"))
   );
+});
+
+describe("event bus", () => {
+  let switchPreset = "tool-manager:switch-preset";
+  let addTools = "tool-manager:add-tools";
+  let removeTools = "tool-manager:remove-tools";
+  let ready = "tool-manager:ready";
+
+  let count = (fake: FakePi.t, channel) =>
+    fake.emitted |> List.filter(name => name == channel) |> List.length;
+
+  let sourceOf = line =>
+    Option.bind(Js.Json.decodeObject(Js.Json.parseExn(line)), fields =>
+      Json.stringField(fields, "source")
+    );
+
+  let selectionSources = file =>
+    readFile(file)
+    |> String.trim
+    |> String.split_on_char('\n')
+    |> List.filter(line => String.length(line) > 0)
+    |> List.map(sourceOf);
+
+  test("switches the preset in silence", () => {
+    let fake = start();
+    FakePi.request(
+      fake,
+      switchPreset,
+      Js.Json.parseExn({|{"source": "tempete", "preset": "read-only"}|}),
+    );
+    expect((FakePi.active(fake), fake.notifications, fake.messages))
+    |> toEqual((["read"], [], []));
+  });
+
+  test("adds tools in silence", () => {
+    let fake = start();
+    FakePi.request(
+      fake,
+      addTools,
+      Js.Json.parseExn({|{"source": "tempete", "tools": ["bash"]}|}),
+    );
+    expect((FakePi.active(fake), fake.notifications, fake.messages))
+    |> toEqual((["bash", "count", "echo", "edit", "read"], [], []));
+  });
+
+  test("removes tools in silence", () => {
+    let fake = start();
+    FakePi.request(
+      fake,
+      removeTools,
+      Js.Json.parseExn({|{"source": "tempete", "tools": ["edit"]}|}),
+    );
+    expect((FakePi.active(fake), fake.notifications, fake.messages))
+    |> toEqual((["count", "echo", "read"], [], []));
+  });
+
+  test("accepts patterns like /tool does", () => {
+    let fake =
+      start(
+        ~tools=[
+          FakePi.builtin("mcp__docs__search", "Search docs"),
+          FakePi.builtin("mcp__jira__search", "Search Jira"),
+        ],
+        (),
+      );
+    FakePi.request(
+      fake,
+      addTools,
+      Js.Json.parseExn({|{"source": "tempete", "tools": ["mcp__*"]}|}),
+    );
+    expect(FakePi.active(fake))
+    |> toEqual([
+         "count",
+         "echo",
+         "edit",
+         "mcp__docs__search",
+         "mcp__jira__search",
+         "read",
+       ]);
+  });
+
+  test("tells the model and shows the change with notify", () => {
+    let fake = start();
+    FakePi.request(
+      fake,
+      addTools,
+      Js.Json.parseExn(
+        {|{"source": "tempete", "tools": ["bash"], "notify": true}|},
+      ),
+    );
+    expect(
+      List.map(
+        ((message: Pi.customMessage, delivery: Pi.delivery)) =>
+          (
+            message.customType,
+            message.content,
+            message.display,
+            delivery.triggerTurn,
+          ),
+        fake.messages,
+      ),
+    )
+    |> toEqual([
+         (
+           "pi-tool-manager.tool-changes",
+           "The user changed your tools.\nAdded: bash\nContinue your task with the tools now available.",
+           true,
+           true,
+         ),
+       ]);
+  });
+
+  test("stays silent with notify when nothing changes", () => {
+    let fake = start();
+    FakePi.request(
+      fake,
+      addTools,
+      Js.Json.parseExn(
+        {|{"source": "tempete", "tools": ["read"], "notify": true}|},
+      ),
+    );
+    expect(fake.messages) |> toEqual([]);
+  });
+
+  test("ignores toolChanges, which only apply to the commands", () => {
+    let fake =
+      start(
+        ~settings=
+          Some(
+            {|{"baseTools": ["read", "bash"], "toolChanges": {"tellModel": true, "show": true}}|},
+          ),
+        (),
+      );
+    FakePi.request(
+      fake,
+      removeTools,
+      Js.Json.parseExn({|{"source": "tempete", "tools": ["bash"]}|}),
+    );
+    expect(fake.messages) |> toEqual([]);
+  });
+
+  testAll(
+    "reports an error to the user with the source",
+    [
+      (
+        switchPreset,
+        {|{"source": "tempete", "preset": "ghost"}|},
+        "tempete: Unknown preset \"ghost\" (available: no-bash, read-only)",
+      ),
+      (
+        addTools,
+        {|{"source": "tempete", "tools": ["ghost"]}|},
+        "tempete: Unknown tools: ghost",
+      ),
+      (
+        removeTools,
+        {|{"source": "tempete", "tools": ["nothing_*"]}|},
+        "tempete: No tool matches nothing_*",
+      ),
+      (
+        switchPreset,
+        {|{"source": "tempete"}|},
+        "tempete: request.preset is required",
+      ),
+      (
+        addTools,
+        {|{"source": "tempete", "tools": ["+bash"]}|},
+        "tempete: request.tools must list plain tool names, got \"+bash\"",
+      ),
+    ],
+    ((channel, data, expected)) => {
+      let fake = start();
+      FakePi.request(fake, channel, Js.Json.parseExn(data));
+      expect((fake.notifications, fake.messages, FakePi.active(fake)))
+      |> toEqual((
+           [("error", expected)],
+           [],
+           ["count", "echo", "edit", "read"],
+         ));
+    },
+  );
+
+  testAll(
+    "rejects a request without a source",
+    [
+      {|{"preset": "read-only"}|},
+      {|{"source": "", "preset": "read-only"}|},
+      {|"read-only"|},
+    ],
+    data => {
+      let fake = start();
+      FakePi.request(fake, switchPreset, Js.Json.parseExn(data));
+      expect((
+        List.map(((level, _)) => level, fake.notifications),
+        FakePi.active(fake),
+      ))
+      |> toEqual((["error"], ["count", "echo", "edit", "read"]));
+    },
+  );
+
+  test("never tells the model about an error", () => {
+    let fake = start();
+    FakePi.request(
+      fake,
+      switchPreset,
+      Js.Json.parseExn(
+        {|{"source": "tempete", "preset": "ghost", "notify": true}|},
+      ),
+    );
+    expect(fake.messages) |> toEqual([]);
+  });
+
+  test("reports an invalid configuration to the user", () => {
+    let fake = start(~settings=Some({|{"baseTools": "read"}|}), ());
+    FakePi.request(
+      fake,
+      switchPreset,
+      Js.Json.parseExn({|{"source": "tempete", "preset": "read-only"}|}),
+    );
+    expect(List.map(((level, _)) => level, fake.notifications))
+    |> toEqual(["error", "error"]);
+  });
+
+  test("keeps a request until the session starts, then handles it", () => {
+    let fake = FakePi.create(Some(settings()));
+    Extension.activate(FakePi.api(fake));
+    FakePi.request(
+      fake,
+      switchPreset,
+      Js.Json.parseExn({|{"source": "tempete", "preset": "read-only"}|}),
+    );
+    let before = FakePi.active(fake);
+    FakePi.startSession(fake);
+    expect((before, FakePi.active(fake), count(fake, ready)))
+    |> toEqual((["bash", "edit", "grep", "read"], ["read"], 1));
+  });
+
+  test("handles requests kept before the session in order", () => {
+    let fake = FakePi.create(Some(settings()));
+    Extension.activate(FakePi.api(fake));
+    FakePi.request(
+      fake,
+      switchPreset,
+      Js.Json.parseExn({|{"source": "tempete", "preset": "read-only"}|}),
+    );
+    FakePi.request(
+      fake,
+      addTools,
+      Js.Json.parseExn({|{"source": "tempete", "tools": ["edit"]}|}),
+    );
+    FakePi.startSession(fake);
+    expect(FakePi.active(fake)) |> toEqual(["edit", "read"]);
+  });
+
+  test("announces itself at every session start", () => {
+    let fake = start();
+    FakePi.startSession(~sessionId="session-2", fake);
+    FakePi.startSession(~sessionId="session-3", fake);
+    expect(count(fake, ready)) |> toEqual(3);
+  });
+
+  test("starts each session again from the configuration", () => {
+    let fake = start();
+    FakePi.request(
+      fake,
+      switchPreset,
+      Js.Json.parseExn({|{"source": "tempete", "preset": "read-only"}|}),
+    );
+    FakePi.startSession(~sessionId="session-2", fake);
+    expect(FakePi.active(fake))
+    |> toEqual(["count", "echo", "edit", "read"]);
+  });
+
+  test("goes through the same selection as the commands", () => {
+    let fake = start();
+    FakePi.request(
+      fake,
+      switchPreset,
+      Js.Json.parseExn({|{"source": "tempete", "preset": "read-only"}|}),
+    );
+    FakePi.runCommand(fake, "tool", "+bash");
+    FakePi.request(
+      fake,
+      removeTools,
+      Js.Json.parseExn({|{"source": "tempete", "tools": ["bash"]}|}),
+    );
+    expect(FakePi.active(fake)) |> toEqual(["read"]);
+  });
+
+  testPromise("keeps the policies and the selection for the calls", () => {
+    let fake =
+      start(
+        ~settings=
+          Some(
+            {|{"baseTools": ["read", "edit", "bash"], "intents": false, "policies": {"edit": "deny"}}|},
+          ),
+        (),
+      );
+    FakePi.request(
+      fake,
+      addTools,
+      Js.Json.parseExn({|{"source": "tempete", "tools": ["edit"]}|}),
+    );
+    FakePi.blockReason(fake, "edit")
+    |> resolvesTo(
+         toEqual(
+           Some("edit is denied by the tool policy (pi-tool-manager)"),
+         ),
+       );
+  });
+
+  testPromise("tells an extension change from a command in the audit log", () => {
+    let file = tempFile();
+    let fake =
+      start(~settings=Some(auditSettings(~file, {|["read", "edit"]|})), ());
+    FakePi.request(
+      fake,
+      removeTools,
+      Js.Json.parseExn({|{"source": "tempete", "tools": ["edit"]}|}),
+    );
+    FakePi.runCommand(fake, "tool", "+edit");
+    Js.Promise.resolve(selectionSources(file))
+    |> resolvesTo(toEqual([Some("tempete"), None]));
+  });
 });

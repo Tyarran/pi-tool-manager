@@ -14,7 +14,18 @@ type audit = {
   failed: bool,
 };
 
+type bus = {
+  context: option(Pi.context),
+  pending: list((BusRequest.kind, Js.Json.t)),
+};
+
 let current = ref(NotConfigured);
+
+let busState =
+  ref({
+    context: None,
+    pending: [],
+  });
 
 let intentLedger = ref(IntentLedger.empty);
 
@@ -141,6 +152,10 @@ let markReported = name =>
 let audit = () => auditState^;
 
 let updateAudit = change => auditState := change(auditState^);
+
+let bus = () => busState^;
+
+let updateBus = change => busState := change(busState^);
 
 let logDirectory = () => logDirectoryPath^;
 

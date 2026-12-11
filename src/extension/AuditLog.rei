@@ -5,4 +5,4 @@ let decided:
 
 let finished: (Pi.context, Pi.toolExecutionEnd) => unit;
 
-let selectionChanged: (Pi.context, Names.Set.t) => unit;
+let selectionChanged: (Pi.context, Audit.origin, Names.Set.t) => unit;

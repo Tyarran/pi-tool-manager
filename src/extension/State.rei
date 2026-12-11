@@ -14,6 +14,11 @@ type audit = {
   failed: bool,
 };
 
+type bus = {
+  context: option(Pi.context),
+  pending: list((BusRequest.kind, Js.Json.t)),
+};
+
 let get: unit => t;
 
 let set: t => unit;
@@ -75,6 +80,10 @@ let markReported: string => unit;
 let audit: unit => audit;
 
 let updateAudit: (audit => audit) => unit;
+
+let bus: unit => bus;
+
+let updateBus: (bus => bus) => unit;
 
 let logDirectory: unit => option(string);
 
