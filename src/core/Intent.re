@@ -32,6 +32,8 @@ let parameterOf = arguments =>
     Js.Dict.get(fields, parameter)
   );
 
+let isDeclared = arguments => Option.is_some(parameterOf(arguments));
+
 let read = arguments =>
   switch (parameterOf(arguments)) {
   | Some(value) => declarationOf(value)
@@ -56,17 +58,14 @@ type streamed = {
   arguments: Js.Json.t,
 };
 
-let remove = arguments =>
-  switch (Js.Json.decodeObject(arguments)) {
-  | Some(fields) =>
-    switch (Js.Dict.get(fields, parameter)) {
-    | Some(value) =>
-      Json.remove(fields, parameter);
-      declarationOf(value);
-    | None => Invalid(Missing)
-    }
-  | None => Invalid(Missing)
-  };
+let remove = arguments => {
+  let declaration = read(arguments);
+  Option.iter(
+    fields => Json.remove(fields, parameter),
+    Js.Json.decodeObject(arguments),
+  );
+  declaration;
+};
 
 let settle = (~streamed, arguments) =>
   switch (take(arguments), streamed) {

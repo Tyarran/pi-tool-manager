@@ -20,6 +20,8 @@ type declaration =
   | Given(string)
   | Invalid(invalid);
 
+let isDeclared: Js.Json.t => bool;
+
 let read: Js.Json.t => declaration;
 
 let take: Js.Json.t => (declaration, Js.Json.t);

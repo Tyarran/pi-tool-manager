@@ -28,12 +28,6 @@ let rememberIntents: list(IntentEntry.declared) => unit;
 
 let knownIntent: string => option(string);
 
-let streamIntent: (string, string) => unit;
-
-let clearStreamedIntents: unit => unit;
-
-let isStreamed: string => bool;
-
 type streamedCall =
   | Taken(Intent.streamed)
   | Kept;
@@ -43,6 +37,8 @@ let streamCall: (string, streamedCall) => unit;
 let streamedCall: string => option(streamedCall);
 
 let clearStreamedCalls: unit => unit;
+
+let streamedIntent: string => option(string);
 
 let rememberGroup: list(string) => unit;
 

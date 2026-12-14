@@ -113,6 +113,16 @@ describe("Intent.settle", () => {
   );
 });
 
+describe("Intent.isDeclared", () =>
+  testAll(
+    "tells whether the arguments hold an _intent field",
+    declarations,
+    ((arguments, declaration, _)) =>
+    expect(Intent.isDeclared(Helpers.json(arguments)))
+    |> toEqual(declaration != Intent.Invalid(Missing))
+  )
+);
+
 describe("Intent.read", () =>
   testAll(
     "reads the intent like take, without copying the arguments",

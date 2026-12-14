@@ -8,7 +8,8 @@ let withField: (Js.Dict.t(Js.Json.t), string, Js.Json.t) => Js.Json.t;
 
 let without: (Js.Dict.t(Js.Json.t), string) => Js.Json.t;
 
-let remove: (Js.Dict.t(Js.Json.t), string) => unit;
+[@mel.scope "Reflect"]
+external remove: (Js.Dict.t(Js.Json.t), string) => unit = "deleteProperty";
 
 let appended: (Js.Dict.t(Js.Json.t), string, Js.Json.t) => Js.Json.t;
 
