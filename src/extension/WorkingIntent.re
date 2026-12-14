@@ -7,8 +7,20 @@ let show = (context: Pi.context, message) => {
 
 let showRunning = context => show(context, State.latestRunning());
 
+let streamedCall = (update: Pi.messageUpdate) =>
+  switch (update.assistantMessageEvent.kind) {
+  | "toolcall_start"
+  | "toolcall_delta"
+  | "toolcall_end" =>
+    Option.bind(
+      update.assistantMessageEvent.contentIndex,
+      Transcript.toolCallAt(update.message),
+    )
+  | _ => None
+  };
+
 let follow = (update, context) =>
-  switch (isActive(), IntentMiddleware.streamedCall(update)) {
+  switch (isActive(), streamedCall(update)) {
   | (true, Some(call)) =>
     switch (State.displayedIntent(call.id)) {
     | Some(text) when State.workingMessage() != Some(text) =>

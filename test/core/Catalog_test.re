@@ -130,6 +130,16 @@ describe("Catalog", () => {
     |> toEqual(expected)
   );
 
+  testAll(
+    "prefixes an extension error with its source",
+    [
+      (Some("tempete"), "tempete: Unknown preset", "Unknown preset"),
+      (None, "pi-tool-manager: Unknown preset", "Unknown preset"),
+    ],
+    ((source, expected, message)) =>
+    expect(Catalog.extensionError(~source, message)) |> toEqual(expected)
+  );
+
   test("says why a tool runs without an intent", () =>
     expect(Catalog.unsupportedSchema("search", Keyword("oneOf")))
     |> toEqual(

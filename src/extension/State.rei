@@ -14,6 +14,11 @@ type audit = {
   failed: bool,
 };
 
+type bus = {
+  context: option(Pi.context),
+  pending: list((BusRequest.kind, Js.Json.t)),
+};
+
 let get: unit => t;
 
 let set: t => unit;
@@ -28,12 +33,6 @@ let rememberIntents: list(IntentEntry.declared) => unit;
 
 let knownIntent: string => option(string);
 
-let streamIntent: (string, string) => unit;
-
-let clearStreamedIntents: unit => unit;
-
-let isStreamed: string => bool;
-
 type streamedCall =
   | Taken(Intent.streamed)
   | Kept;
@@ -43,6 +42,8 @@ let streamCall: (string, streamedCall) => unit;
 let streamedCall: string => option(streamedCall);
 
 let clearStreamedCalls: unit => unit;
+
+let streamedIntent: string => option(string);
 
 let rememberGroup: list(string) => unit;
 
@@ -79,6 +80,10 @@ let markReported: string => unit;
 let audit: unit => audit;
 
 let updateAudit: (audit => audit) => unit;
+
+let bus: unit => bus;
+
+let updateBus: (bus => bus) => unit;
 
 let logDirectory: unit => option(string);
 

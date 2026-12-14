@@ -59,6 +59,34 @@ describe("Audit.callEvent", () => {
   );
 });
 
+let selection = origin =>
+  Js.Json.stringify(
+    Audit.selectionEvent(
+      ~timestamp="2026-12-01T00:00:00.000Z",
+      ~sessionId="s",
+      ~origin,
+      ~preset=Some("read-only"),
+      ~adjustments=[Add("bash")],
+      ["read", "bash"],
+    ),
+  );
+
+describe("Audit.selectionEvent", () => {
+  test("describes a change made by the user", () =>
+    expect(selection(User))
+    |> toEqual(
+         {|{"timestamp":"2026-12-01T00:00:00.000Z","sessionId":"s","type":"selection","preset":"read-only","adjustments":["+bash"],"tools":["read","bash"]}|},
+       )
+  );
+
+  test("tells the source of a change made by an extension", () =>
+    expect(selection(Extension("tempete")))
+    |> toEqual(
+         {|{"timestamp":"2026-12-01T00:00:00.000Z","sessionId":"s","type":"selection","source":"tempete","preset":"read-only","adjustments":["+bash"],"tools":["read","bash"]}|},
+       )
+  );
+});
+
 describe("Audit.decode", () =>
   testAll(
     "decodes the audit configuration",

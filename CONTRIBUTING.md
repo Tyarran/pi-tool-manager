@@ -50,7 +50,8 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 | `CommandParser` | Parsing of the `/tool-preset` and `/tool` arguments |
 | `Config` | The `pi-tool-manager` settings, decoded once into precise types |
 | `Policy` | `allow` / `ask` / `deny` policies and the permission of a tool |
-| `Audit` | Audit log configuration and the JSON events it records |
+| `Audit` | Audit log configuration and the JSON events it records, and the origin of a selection change (the user, or an extension and its source) |
+| `BusRequest` | The requests other extensions emit on pi's event bus: channels, and their data decoded into a change of preset or of adjustments |
 | `Intent` | The `_intent` argument: reading it from arguments, taking it out (as a copy, or in place while it streams), settling the declaration of a finished call, putting it back |
 | `SessionEntry` | The data and time of pi's custom session entries |
 | `IntentEntry` | The session entry that saves the intents declared in an answer |
@@ -79,14 +80,15 @@ Subdirectories are qualified (`(include_subdirs qualified)`): `src/core/commandT
 
 | Module | Responsibility |
 |---|---|
-| `State` | The only module-level mutable state: configuration, session, intent ledger, known, streamed and running intents, streamed calls, intent groups, the working message shown, whether the intent history is shown, reported schemas, audit session, log directory |
+| `State` | The only module-level mutable state: configuration, session, intent ledger, known and running intents, streamed calls and their intents, intent groups, the working message shown, whether the intent history is shown, reported schemas, audit session, log directory |
 | `Tools` | The tools registered in pi, read once per event: names, lookup by name, whether a tool takes an intent |
 | `Guard` | Keeps the active tools in sync, and decides each call: intent, selection, `strictIntent`, policies and confirmation |
 | `IntentMiddleware` | Adds `_intent` to the declarations and history sent to the model, takes it out of the calls while they stream and of finished answers, keeps the ledger up to date, and draws the intent block of each call |
 | `WorkingIntent` | Shows the current intent in pi's working message |
 | `IntentHistoryWidget` | `/tool-intents`: the latest intents in a widget above the editor |
 | `AuditLog` | Writes the audit events |
-| `Commands` | `/tool-preset` and `/tool`, and the message that tells the model about the tools they changed |
+| `Commands` | `/tool-preset` and `/tool`, the change of selection they share with the event bus, and the message that tells the model about the tools it changed |
+| `BusApi` | Listens to the requests of other extensions on pi's event bus, keeps those that arrive before the session starts, and emits `tool-manager:ready` |
 | `CommandTools` | Registration of the command-line tools |
 | `Runner` | Runs a process, bounds its output and kills its process group |
 | `Logs` | Private files holding the full output of truncated commands |

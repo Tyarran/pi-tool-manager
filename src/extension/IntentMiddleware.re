@@ -126,7 +126,6 @@ let strip = (pi, finalized: Pi.finalized, _context) =>
     let taken = takeIntents(Tools.all(pi), calls);
     List.iter(declare, taken);
     persist(pi, taken);
-    State.clearStreamedIntents();
     State.clearStreamedCalls();
     switch (withoutIntents(finalized.message, taken)) {
     | Some(message) => Js.Undefined.return({ Pi.message: message })
@@ -165,17 +164,14 @@ let load = (context: Pi.context) =>
        );
      });
 
-let showStreamed = (pi, call: Transcript.toolCall, text) => {
-  let opened = !State.isStreamed(call.id);
-  State.streamIntent(call.id, text);
-  if (opened && State.showIntents().conversation && State.joinGroup(call.id)) {
+let openBlock = (pi, call: Transcript.toolCall) =>
+  if (State.showIntents().conversation && State.joinGroup(call.id)) {
     Pi.appendEntry(
       pi,
       IntentBlock.entryType,
       IntentBlock.encode({ firstToolCallId: call.id }),
     );
   };
-};
 
 let takesStreamedIntent = (tools, call: Transcript.toolCall) =>
   switch (State.streamedCall(call.id)) {
@@ -189,37 +185,26 @@ let takesStreamedIntent = (tools, call: Transcript.toolCall) =>
     takes;
   };
 
-let followCall = (pi, tools, call: Transcript.toolCall) =>
-  switch (Intent.read(call.arguments)) {
-  | Invalid(Missing) => ()
+let takeStreamed = (pi, call: Transcript.toolCall) => {
+  let opened = Option.is_none(State.streamedIntent(call.id));
+  let declaration = Intent.remove(call.arguments);
+  State.streamCall(
+    call.id,
+    Taken({
+      declaration,
+      arguments: call.arguments,
+    }),
+  );
+  switch (declaration) {
+  | Given(_) when opened => openBlock(pi, call)
   | Given(_)
-  | Invalid(Blank | NotAString) when takesStreamedIntent(tools, call) =>
-    let declaration = Intent.remove(call.arguments);
-    State.streamCall(
-      call.id,
-      Taken({
-        declaration,
-        arguments: call.arguments,
-      }),
-    );
-    switch (declaration) {
-    | Given(text) => showStreamed(pi, call, text)
-    | Invalid(_) => ()
-    };
-  | Given(_)
-  | Invalid(Blank | NotAString) => ()
+  | Invalid(_) => ()
   };
+};
 
-let streamedCall = (update: Pi.messageUpdate) =>
-  switch (update.assistantMessageEvent.kind) {
-  | "toolcall_start"
-  | "toolcall_delta"
-  | "toolcall_end" =>
-    Option.bind(
-      update.assistantMessageEvent.contentIndex,
-      Transcript.toolCallAt(update.message),
-    )
-  | _ => None
+let followCall = (pi, tools, call: Transcript.toolCall) =>
+  if (Intent.isDeclared(call.arguments) && takesStreamedIntent(tools, call)) {
+    takeStreamed(pi, call);
   };
 
 let follow = (pi, update: Pi.messageUpdate, _context) =>

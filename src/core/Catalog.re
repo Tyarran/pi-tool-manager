@@ -152,6 +152,9 @@ let toolChangeNotice = (~preset, ~before, ~after) =>
 
 let switchedPreset = name => "Switched to preset " ++ name;
 
+let extensionError = (~source, message) =>
+  Option.value(source, ~default=Config.key) ++ ": " ++ message;
+
 let blocked = name =>
   Printf.sprintf(
     "%s is not allowed by the active tool selection (%s)",

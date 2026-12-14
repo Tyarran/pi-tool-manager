@@ -38,3 +38,5 @@ let toolChangeNotice:
   option(string);
 
 let blocked: string => string;
+
+let extensionError: (~source: option(string), string) => string;

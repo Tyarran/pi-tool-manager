@@ -16,12 +16,13 @@ import activate from "../../index.js";
 const directory = mkdtempSync(join(tmpdir(), "pi-tool-manager-real-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
 
-const settings = (strictIntent = false, intents = true) => ({
+const settings = (strictIntent = false, intents = true, presets = {}) => ({
   compaction: { enabled: false },
   "pi-tool-manager": {
     baseTools: ["read", "strict_echo", "script"],
     strictIntent,
     intents,
+    presets,
   },
 });
 
@@ -54,15 +55,15 @@ const testTools = (received) => (pi) => {
   });
 };
 
-const startSession = async ({ responses, sessionManager, strictIntent = false, intents = true, received = [], uiContext, tokensPerSecond }) => {
+const startSession = async ({ responses, sessionManager, strictIntent = false, intents = true, presets = {}, clients = [], received = [], uiContext, tokensPerSecond }) => {
   const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }], tokensPerSecond });
   faux.setResponses(responses);
-  const settingsManager = SettingsManager.inMemory(settings(strictIntent, intents));
+  const settingsManager = SettingsManager.inMemory(settings(strictIntent, intents, presets));
   const resourceLoader = new DefaultResourceLoader({
     cwd: directory,
     agentDir: join(directory, "agent"),
     settingsManager,
-    extensionFactories: [testTools(received), activate],
+    extensionFactories: [testTools(received), ...clients, activate],
     noSkills: true,
     noPromptTemplates: true,
     noThemes: true,
@@ -384,6 +385,28 @@ test("/tool tells the model about its new tools and resumes it", async () => {
       text: "The user changed your tools.\nRemoved: script\nContinue your task with the tools now available.",
       tools: ["read", "strict_echo"],
     },
+  ]);
+  session.dispose();
+});
+
+test("an extension switches the preset and adjusts the tools through the event bus", async () => {
+  const seen = [];
+  const client = (pi) => {
+    pi.events.on("tool-manager:ready", () => {
+      seen.push("ready");
+      pi.events.emit("tool-manager:switch-preset", { source: "client", preset: "echo-only" });
+      pi.events.emit("tool-manager:add-tools", { source: "client", tools: ["read"] });
+    });
+  };
+  const { session } = await startSession({
+    responses: [],
+    presets: { "echo-only": ["strict_echo"] },
+    clients: [client],
+  });
+  assert.deepEqual(seen, ["ready"]);
+  assert.deepEqual(session.getActiveToolNames().filter((name) => ["read", "strict_echo", "script"].includes(name)).sort(), [
+    "read",
+    "strict_echo",
   ]);
   session.dispose();
 });

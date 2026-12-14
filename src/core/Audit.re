@@ -18,6 +18,10 @@ type call = {
   decision,
 };
 
+type origin =
+  | User
+  | Extension(string);
+
 type outcome =
   | NotRun
   | Finished({
@@ -110,15 +114,27 @@ let callEvent = (config: config, ~timestamp, ~sessionId, call: call, outcome) =>
     @ (config.arguments ? [("arguments", call.arguments)] : []),
   );
 
-let selectionEvent = (~timestamp, ~sessionId, ~preset, ~adjustments, tools) =>
-  Json.object_([
-    ("timestamp", text(timestamp)),
-    ("sessionId", text(sessionId)),
-    ("type", text("selection")),
-    ("preset", optionalText(preset)),
-    (
-      "adjustments",
-      Json.strings(List.map(Selection.modifierText, adjustments)),
-    ),
-    ("tools", Json.strings(tools)),
-  ]);
+let sourceFields = origin =>
+  switch (origin) {
+  | User => []
+  | Extension(source) => [("source", text(source))]
+  };
+
+let selectionEvent =
+    (~timestamp, ~sessionId, ~origin, ~preset, ~adjustments, tools) =>
+  Json.object_(
+    [
+      ("timestamp", text(timestamp)),
+      ("sessionId", text(sessionId)),
+      ("type", text("selection")),
+    ]
+    @ sourceFields(origin)
+    @ [
+      ("preset", optionalText(preset)),
+      (
+        "adjustments",
+        Json.strings(List.map(Selection.modifierText, adjustments)),
+      ),
+      ("tools", Json.strings(tools)),
+    ],
+  );

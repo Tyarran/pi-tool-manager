@@ -14,15 +14,24 @@ type audit = {
   failed: bool,
 };
 
+type bus = {
+  context: option(Pi.context),
+  pending: list((BusRequest.kind, Js.Json.t)),
+};
+
 let current = ref(NotConfigured);
+
+let busState =
+  ref({
+    context: None,
+    pending: [],
+  });
 
 let intentLedger = ref(IntentLedger.empty);
 
 let reportedSchemas = ref(Names.Set.empty);
 
 let knownIntents = ref(Names.Map.empty);
-
-let streamedIntents = ref(Names.Map.empty);
 
 type streamedCall =
   | Taken(Intent.streamed)
@@ -55,7 +64,6 @@ let startIntents = () => {
   intentLedger := IntentLedger.empty;
   reportedSchemas := Names.Set.empty;
   knownIntents := Names.Map.empty;
-  streamedIntents := Names.Map.empty;
   streamedCalls := Names.Map.empty;
   intentGroups := IntentGroups.empty;
   runningIntentList := [];
@@ -98,13 +106,6 @@ let rememberIntents = declared =>
 
 let knownIntent = toolCallId => Names.Map.find_opt(toolCallId, knownIntents^);
 
-let streamIntent = (toolCallId, text) =>
-  streamedIntents := Names.Map.add(toolCallId, text, streamedIntents^);
-
-let clearStreamedIntents = () => streamedIntents := Names.Map.empty;
-
-let isStreamed = toolCallId => Names.Map.mem(toolCallId, streamedIntents^);
-
 let streamCall = (toolCallId, call) =>
   streamedCalls := Names.Map.add(toolCallId, call, streamedCalls^);
 
@@ -112,6 +113,13 @@ let streamedCall = toolCallId =>
   Names.Map.find_opt(toolCallId, streamedCalls^);
 
 let clearStreamedCalls = () => streamedCalls := Names.Map.empty;
+
+let streamedIntent = toolCallId =>
+  switch (streamedCall(toolCallId)) {
+  | Some(Taken({ declaration: Given(text), _ })) => Some(text)
+  | Some(Taken(_) | Kept)
+  | None => None
+  };
 
 let rememberGroup = toolCallIds =>
   intentGroups := IntentGroups.remember(intentGroups^, toolCallIds);
@@ -129,7 +137,7 @@ let group = first => IntentGroups.group(intentGroups^, first);
 let displayedIntent = toolCallId =>
   switch (knownIntent(toolCallId)) {
   | Some(text) => Some(text)
-  | None => Names.Map.find_opt(toolCallId, streamedIntents^)
+  | None => streamedIntent(toolCallId)
   };
 
 let intents = () => intentLedger^;
@@ -144,6 +152,10 @@ let markReported = name =>
 let audit = () => auditState^;
 
 let updateAudit = change => auditState := change(auditState^);
+
+let bus = () => busState^;
+
+let updateBus = change => busState := change(busState^);
 
 let logDirectory = () => logDirectoryPath^;
 

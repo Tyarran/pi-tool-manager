@@ -16,6 +16,7 @@ let start = (pi, context: Pi.context) => {
     Pi.notify(context.ui, Catalog.invalidConfiguration(message), `error)
   | NotConfigured => ()
   };
+  BusApi.start(pi, context);
 };
 
 let activate = pi => {
@@ -25,4 +26,5 @@ let activate = pi => {
   IntentHistoryWidget.register(pi);
   Guard.register(pi);
   Commands.register(pi);
+  BusApi.register(pi);
 };

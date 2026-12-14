@@ -102,6 +102,7 @@ The full documentation is at <https://tyarran.github.io/pi-tool-manager/>.
 | Understand what the extension does | [How it works](https://tyarran.github.io/pi-tool-manager/how-it-works/) |
 | Choose the tools of a session | [Selection and presets](https://tyarran.github.io/pi-tool-manager/configuration/) |
 | Replace the shell with safe tools | [Command-line tools](https://tyarran.github.io/pi-tool-manager/command-tools/) |
+| Change the tools from another extension | [Extension API](https://tyarran.github.io/pi-tool-manager/api/) |
 | Understand or change the code | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 The sources of the site live in [`docs/`](docs/). Preview it locally with `mise run docs`, or build it with `mise run docs:build`.

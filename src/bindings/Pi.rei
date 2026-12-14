@@ -148,6 +148,12 @@ let registerShortcut: (api, string, shortcut) => unit;
 
 let onSessionStart: (api, (Js.Json.t, context) => unit) => unit;
 
+let onSessionShutdown: (api, (Js.Json.t, context) => unit) => unit;
+
+let onEvent: (api, string, Js.Json.t => unit) => unit;
+
+let emitEvent: (api, string, Js.Json.t) => unit;
+
 let onBeforeAgentStart: (api, (Js.Json.t, context) => unit) => unit;
 
 let onTurnStart: (api, (Js.Json.t, context) => unit) => unit;

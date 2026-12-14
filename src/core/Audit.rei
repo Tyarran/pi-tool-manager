@@ -18,6 +18,10 @@ type call = {
   decision,
 };
 
+type origin =
+  | User
+  | Extension(string);
+
 type outcome =
   | NotRun
   | Finished({
@@ -35,6 +39,7 @@ let selectionEvent:
   (
     ~timestamp: string,
     ~sessionId: string,
+    ~origin: origin,
     ~preset: option(string),
     ~adjustments: list(Selection.modifier),
     list(string)
